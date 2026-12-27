@@ -20,3 +20,10 @@ export function quoteChange(quote, source, daily, mode = 'source') {
   const change = quote.price - reference;
   return {change, percent: change / reference * 100, reference, referenceTime: previous.time, basis: splitDay?'复权当日：同来源前一交易日收盘价已换算到当日股份口径':'K 线基准：同来源的前一交易日日 K 线收盘价'};
 }
+
+// Keep the direction consistent with the two decimals shown in the watchlist.
+export function watchChangeDisplay(percent) {
+  if (!Number.isFinite(percent)) return {text:'—', tone:''};
+  if (Math.abs(percent) < 0.005) return {text:'0.00%', tone:''};
+  return {text:percent.toFixed(2)+'%', tone:percent > 0 ? 'positive' : 'negative'};
+}

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-import {quoteChange} from '../prototype/quote-change.js';
+import {quoteChange,watchChangeDisplay} from '../prototype/quote-change.js';
 import {sortWatchItems} from '../prototype/watch-sort.js';
 const source=readFileSync(new URL('../prototype/app.js',import.meta.url),'utf8');
 function setup(){
@@ -35,13 +35,20 @@ test('chart and detail use their own quote, not the latest asset price from anot
 test('watchlist missing percentages have a visible neutral placeholder on live refresh',()=>{
  const context=vm.createContext({});
  vm.runInContext(source.match(/^const tone = .*$/m)[0],context);
- const start=source.indexOf('function tvWatchChange('),end=source.indexOf('\n',start);
- vm.runInContext(source.slice(start,end),context);
- for(const value of ['null','undefined','NaN']){
-  assert.equal(vm.runInContext(`tone(${value})`,context),'');
-  assert.equal(vm.runInContext(`tvWatchChange(${value})`,context),'—');
+ for(const value of [null,undefined,NaN,Infinity,-Infinity]){
+  context.value=value;
+  assert.equal(vm.runInContext('tone(value)',context),'');
+  assert.deepEqual(watchChangeDisplay(value),{text:'—',tone:''});
  }
  assert.equal(vm.runInContext('tone(0)',context),'positive');
- assert.equal(vm.runInContext('tvWatchChange(0)',context),'0.00%');
- assert.equal(vm.runInContext('tvWatchChange(-1.021)',context),'-1.02%');
+});
+test('watchlist badges match the displayed direction without rounding the sort value',()=>{
+ for(const value of [0,-0,0.0049,-0.0049])assert.deepEqual(watchChangeDisplay(value),{text:'0.00%',tone:''});
+ assert.deepEqual(watchChangeDisplay(0.005),{text:'0.01%',tone:'positive'});
+ assert.deepEqual(watchChangeDisplay(-0.005),{text:'-0.01%',tone:'negative'});
+ assert.deepEqual(watchChangeDisplay(-1.021),{text:'-1.02%',tone:'negative'});
+ const {context}=setup();
+ const small=[asset('A',100,-0.004),asset('B',100,0.003)];
+ const order=sortWatchItems(small,{key:'change',dir:'desc'},context.watchSortValue);
+ assert.deepEqual(order.map(a=>a.id),['B','A']);
 });
