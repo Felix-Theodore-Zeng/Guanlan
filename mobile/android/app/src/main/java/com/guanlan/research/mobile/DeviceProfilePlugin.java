@@ -7,6 +7,8 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import android.view.View;
+import android.view.Surface;
+import android.os.Build;
 import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter;
 import androidx.window.layout.DisplayFeature;
 import androidx.window.layout.FoldingFeature;
@@ -26,13 +28,33 @@ public class DeviceProfilePlugin extends Plugin {
     private final BoundedHttp requests = new BoundedHttp();
     private WindowInfoTrackerCallbackAdapter tracker;
     private boolean foldable;
+    private int hinges;
+    private String hingeFamily = "";
+    private String posture = "unknown";
     private boolean listening;
     private String lastProfile = "";
     private Insets safeInsets = Insets.NONE;
     private View insetView;
     private final Consumer<WindowLayoutInfo> listener = info -> {
+        // WindowManager gives axes relative to the current window. Normalize
+        // the divider to the display's natural orientation before classifying.
+        int rotation = getActivity().getWindowManager().getDefaultDisplay().getRotation();
+        boolean sideways = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270;
+        int count = 0;
+        boolean book = false, bent = false;
         for (DisplayFeature feature : info.getDisplayFeatures()) {
-            if (feature instanceof FoldingFeature) foldable = true;
+            if (!(feature instanceof FoldingFeature fold)) continue;
+            count++;
+            book |= (fold.getOrientation() == FoldingFeature.Orientation.VERTICAL) != sideways;
+            bent |= fold.getState() == FoldingFeature.State.HALF_OPENED;
+        }
+        hinges = count;
+        posture = count == 0 ? "unknown" : bent ? "half-open" : "flat";
+        // The cover, multi-window and some flat inner displays expose no
+        // feature. Remember hardware type, but never carry over posture.
+        if (count > 0) {
+            foldable = true;
+            hingeFamily = count > 1 || book ? "book" : "flip";
         }
         emitProfile();
     };
@@ -66,9 +88,14 @@ public class DeviceProfilePlugin extends Plugin {
     private JSObject profile() {
         Configuration config = getContext().getResources().getConfiguration();
         int width = config.screenWidthDp, height = config.screenHeightDp;
-        boolean large = Math.min(width, height) >= 600;
+        boolean bookOpen = hinges > 0 && hingeFamily.equals("book") && Math.min(width, height) >= 480;
+        boolean large = !hingeFamily.equals("flip") && (bookOpen || Math.min(width, height) >= 600);
         JSObject result = new JSObject();
         result.put("platform", "android");
+        result.put("hinges", hinges);
+        result.put("posture", posture);
+        result.put("hingeFamily", hingeFamily);
+        result.put("model", Build.MODEL);
         result.put("width", width); result.put("height", height);
         result.put("foldable", foldable); result.put("expanded", foldable && large);
         result.put("tablet", !foldable && large); result.put("phone", !large);
@@ -100,7 +127,7 @@ public class DeviceProfilePlugin extends Plugin {
     @PluginMethod public void request(PluginCall call) { requests.submit(call); }
     @PluginMethod public void cancelRequest(PluginCall call) { requests.cancel(call.getString("requestId", "")); call.resolve(); }
     @PluginMethod public void store(PluginCall call) { durableStore.submit(getContext(), call); }
-    @PluginMethod public void getProfile(PluginCall call) { call.resolve(profile()); }
+    @PluginMethod public void getProfile(PluginCall call) { getActivity().runOnUiThread(() -> call.resolve(profile())); }
     @Override protected void handleOnConfigurationChanged(Configuration config) { emitProfile(); }
     @Override protected void handleOnStart() { startListening(); }
     @Override protected void handleOnStop() {

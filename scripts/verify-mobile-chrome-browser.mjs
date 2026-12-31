@@ -5,7 +5,7 @@ import {mobileChromeInsets,mobileVisibleCharts} from '../prototype/mobile-policy
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({headless:true,executablePath:process.env.GUANLAN_TEST_CHROMIUM});
 const page=await browser.newPage();
-const css=(await Promise.all(['style.css','layout.css'].map(name=>readFile(new URL('../prototype/'+name,import.meta.url),'utf8')))).join('\n');
+const css=(await Promise.all(['style.css','layout.css','adaptive.css'].map(name=>readFile(new URL('../prototype/'+name,import.meta.url),'utf8')))).join('\n');
 const devices=[
  {name:'iPhone',platform:'ios',phone:true,width:402,height:874,safeArea:{top:62,bottom:34}},
  {name:'iPad',platform:'ios',tablet:true,width:834,height:1210,safeArea:{top:32,bottom:20}},

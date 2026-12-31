@@ -1,8 +1,8 @@
 # Build and deploy / 构建与部署
 
-This repository is the Guanlan 1.0.1 source baseline. Release bundles contain code and public assets only. User accounts and provider credentials are created after installation.
+This repository is the Guanlan 1.1.0 source baseline. Release bundles contain code and public assets only. User accounts and provider credentials are created after installation.
 
-For the exact source of each revised 1.0.1 binary, use the [package-to-source mapping](RELEASE-SOURCES.md). The source release includes historical platform snapshots; the outer tree is the integrated source for further development and Web deployment.
+Use the same 1.1.0 tree for the web server, the two desktop packages and both mobile builds. See [release sources](RELEASE-SOURCES.md) for earlier versions.
 
 ## Requirements
 
@@ -59,7 +59,7 @@ npm run desktop:win
 
 The staging step bundles the Node backend and account worker, copies only allowlisted UI/desktop files and licenses, and runs a privacy audit before electron-builder. Outputs go to `dist/`.
 
-macOS: DMG and ZIP for arm64/x64, with ad-hoc signatures and no notarization by default. Windows: NSIS installer, portable EXE and ZIP for x64. Supply your own platform signing identities for trusted public distribution; never commit signing keys.
+macOS: DMG and ZIP for Apple Silicon (arm64), with ad-hoc signatures and no notarization by default. Windows: NSIS installer, portable EXE and ZIP for x64. Supply your own platform signing identities for trusted public distribution; never commit signing keys.
 
 A packaged desktop self-test requires a disposable data directory and report path:
 
@@ -83,7 +83,7 @@ The shared UI and local market/AI engines are bundled into native Capacitor appl
 
 Outputs:
 
-- `mobile/build/Guanlan-1.0.1-ios-unsigned.ipa`
+- `mobile/build/Guanlan-1.1.0-ios-unsigned.ipa`
 - `mobile/build/ios-simulator/Build/Products/Debug-iphonesimulator/App.app`
 
 Open `mobile/ios/App/App.xcodeproj` for signed builds. Select your team and provisioning, build/archive for a physical device, and export with Xcode. The repository does not contain an Apple distribution certificate or provisioning profile.
@@ -101,7 +101,7 @@ Then:
 
 ```sh
 npm --prefix mobile run android
-# mobile/build/Guanlan-1.0.1-android.apk
+# mobile/build/Guanlan-1.1.0-android.apk
 ```
 
 Back up the signing key separately; future Android updates must use the same key. Release mode is non-debuggable and disables WebView debugging. Debug builds are for development only and may require uninstalling a differently signed test build first.

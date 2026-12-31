@@ -1,6 +1,12 @@
+# 1.1.0 发布包与源码对应关系
+
+`Guanlan-1.1.0-web-source.zip` 内的 Guanlan 目录包含所有平台共用的 1.1.0 源码。按 [构建说明](BUILD.md) 生成 Web 静态资源、macOS arm64 应用、Windows x64 安装及便携版、Android APK 和 iOS 设备 IPA。两个移动包的内部构建号均为 110。Android 继续使用 1.0.1 的签名证书。
+
+以下为历史版本说明。
+
 # 1.0.1（2026-12-10，图表指标同步）：取代下方 1.0.0 旧对应表
 
-本次所有安装包（macOS arm64/x64、Windows、Android、iOS IPA 与模拟器）均由同一份整合源码重新构建，即 `Guanlan-1.0.0-web-source.zip` 里的 `Guanlan/`。新增“同步图表指标”（`indicators` 同步类型，设置 > 同步中可关闭）。源码包不再附带历史 `published-sources/` 快照；旧快照与旧安装包保留在交付文件夹的 `_previous-2026-12-09-before-indicator-sync/`。
+本次所有安装包（macOS arm64/x64、Windows、Android、iOS IPA 与模拟器）均由同一份整合源码重新构建，即 `Guanlan-1.0.1-web-source.zip` 里的 `Guanlan/`。新增“同步图表指标”（`indicators` 同步类型，设置 > 同步中可关闭）。源码包不再附带历史 `published-sources/` 快照；旧快照与旧安装包保留在交付文件夹的 `_previous-2026-12-09-before-indicator-sync/`。
 
 - Android APK 使用 2026-12-10 新生成的发布密钥签名（证书 SHA-256 `cdf54bc40558d7ef44ebf423fa436ba760c64f48e941935b0868b7ecd959da4c`），与此前 APK 不同，旧版需先卸载才能安装。密钥不在源码或安装包内。
 - 云端同步/Web 已更新到包含该类型的整合源码；旧版客户端不同步指标但不受影响。

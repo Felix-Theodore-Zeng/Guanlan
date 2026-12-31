@@ -1,10 +1,10 @@
-# Guanlan 1.0.1 开发交接（基线 1.0.1，历史段落沿用 1.0.0 记录）
+# Guanlan 1.1.0 开发交接
 
-正式仓库：`Felix-Theodore-Zeng/Guanlan`。根包和 mobile 包版本均为 1.0.0；MIT。此文描述当前结构及后续维护约束，不包含个人账户、密钥、机器地址或开发历史资料。
+正式仓库：`Felix-Theodore-Zeng/Guanlan`。根包和 mobile 包版本均为 1.1.0；MIT。此文描述当前结构及后续维护约束，不包含个人账户、密钥、机器地址或开发历史资料。
 
 ## 产品边界
 
-个人多市场看盘与研究，非公共交易平台；不提交实盘订单。桌面最多四图，普通手机单图，平板/展开折叠屏最多双图并支持叠加。移动本地运行不依赖 Node/桌面服务。AI 使用官方 ChatGPT 授权或 API，不调用本机 Codex/Antigravity CLI。语言为简体中文、English、默认系统。所有用户数据按账户隔离。
+个人多市场看盘与研究，非公共交易平台；不提交实盘订单。桌面最多四图，普通手机单图，平板/展开的横向折叠屏最多双图并支持叠加。移动本地运行不依赖 Node/桌面服务。AI 使用官方 ChatGPT 授权或 API，不调用本机 Codex/Antigravity CLI。语言为简体中文、English、默认系统。所有用户数据按账户隔离。
 
 正式版不读取开发版数据，也没有旧版导入/自动迁移入口。不要为方便调试恢复全局明文账户存储或静默回填旧配置。当前格式的加密绘图导入是正常功能，应保留。
 
@@ -67,9 +67,13 @@ mobile native hosts → device, network, OAuth/TV, persistence, notifications, s
 
 最终验证范围和限制见 [VALIDATION](VALIDATION.md)。当前用户已完成各端交互验收；代码改动后应根据影响范围补测。自动测试通过不是所有真实设备、第三方 API 和未来行情永不出错的保证。不要未经用户要求进行长时间 CUA 点击测试；优先代码检查、确定性自动化、日志与资源释放证据。
 
+## 移动布局和图表
+
+布局决策见 `prototype/device-profile.js` 和 `prototype/adaptive.js`，两端原生桥以 `profileChanged` 上报变化。Vela 画线优化由 `build/vela-patches.mjs` 在构建时应用。升级 Vela 后复测工具栏、平移、缩放和绘图层顺序。
+
 ## 构建和发布
 
-[BUILD](BUILD.md) 列出根目录、desktop 和 mobile 的命令。继续开发使用整合源码；当前 1.0.0 各附件修订时间不同，必须按 [RELEASE-SOURCES](RELEASE-SOURCES.md) 与源码包内 manifest 选择对应快照，不声称所有旧安装包都包含最新共享修改。Vela bundle、移动 www、桌面 stage 是生成物，不应独立打补丁。升级依赖时检查补丁匹配和第三方许可。
+[BUILD](BUILD.md) 列出根目录、desktop 和 mobile 的命令。继续开发使用整合源码；历史版本 1.0.0 各附件修订时间不同，必须按 [RELEASE-SOURCES](RELEASE-SOURCES.md) 与源码包内 manifest 选择对应快照，不声称所有旧安装包都包含最新共享修改。Vela bundle、移动 www、桌面 stage 是生成物，不应独立打补丁。升级依赖时检查补丁匹配和第三方许可。
 
 Android release key 是发布者的独立私有文件，**不在仓库或分发目录**；后续更新必须沿用同一签名。获取密钥路径/凭据应由发布者在本机配置环境变量。iOS 未提供 Apple 分发证书，发布 IPA 标记 unsigned；macOS ad-hoc 未公证；Windows 无商业签名。不得把构建成功写成已经通过应用商店审核。
 

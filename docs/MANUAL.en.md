@@ -1,10 +1,10 @@
-# Guanlan 1.0.1 User Manual
+# Guanlan 1.1.0 User Manual
 
 [简体中文](MANUAL.zh-CN.md) · [Home](../README.en.md) · [Build and deploy](BUILD.md)
 
 ## 1. Installation and first account
 
-Choose the Apple Silicon `mac-arm64` build for M-series Macs, or `mac-x64` for Intel. Open the DMG or extract the ZIP and launch Guanlan.app. Windows offers Setup.exe, Portable.exe and ZIP; the runtime is included. Android uses a signed release APK. The unsigned iOS IPA needs your own Apple signing/provisioning; a device IPA cannot run in Simulator. Build a Simulator App with Xcode instead.
+On Apple Silicon Macs, extract the arm64 ZIP and open Guanlan.app. On Windows x64 choose Setup.exe or Portable.exe. Both include the runtime. Android uses a signed release APK. The unsigned iOS IPA needs your own Apple signing/provisioning; a device IPA cannot run in Simulator. Build a Simulator App with Xcode instead.
 
 The Web application runs with a local Node service or your own HTTPS server. Desktop and mobile applications can run independently; personal-server synchronization is optional.
 
@@ -18,17 +18,17 @@ Desktop supports up to four charts with navigation, watchlists, details, researc
 
 Mobile navigation stays fixed at the bottom: Watchlist, Chart, Alerts, Research and Menu. Under Menu → Workspace settings → Charts and lists:
 
-- **Mobile chart layout: Auto detect** is the default. Phones and folded devices display one chart. Tablets and unfolded devices display two. The hidden second chart retains its instrument, indicators and overlays, then returns when unfolded or when leaving single-chart focus.
-- **Mobile drawing tools: Auto** is the default. Tools are off on ordinary phones and folded devices, and on for tablets or unfolded devices. You can explicitly choose always on/off. Hiding tools does not delete drawings.
+- **Mobile chart layout: Auto detect** is the default. Phones, clamshells and closed book-style devices display one chart. Tablets and open book-style devices support one or two charts. The hidden second chart retains its instrument, indicators and overlays, then returns when unfolded or when leaving single-chart focus.
+- **Mobile drawing tools: Auto** is the default. Tools are off on ordinary phones and folded devices, and on for tablets or open book-style devices. You can explicitly choose always on/off. Hiding tools does not delete drawings.
 - The chart's full-screen button temporarily focuses one chart; returning restores the second chart's configuration.
 
-Native device and posture information drives detection. Browsers with limited hardware information fall back to usable viewport geometry. A posture the operating system does not expose cannot be inferred reliably.
+Choose Auto, Desktop, Pad or Phone at sign-in, in Menu or in the desktop header. Auto combines native hinge information with screen segments and usable window size. Open book-style dual and triple folds use Pad when there is room. Clamshells stay in Phone in both orientations. Choose a layout manually if your browser or device provides incomplete information.
 
 ## 3. Search, watchlists and feeds
 
 Click the instrument name or the watchlist plus button. Search queries provider catalogs by symbol/name, with provider and market filters. Select a result for the main chart, or search within the comparison dialog to add an overlay. Verify the exchange, full symbol, currency and provider; similar names need not identify the same security.
 
-Watchlists support grouping, adding/removing instruments and percentage sorting. Categories can appear as tabs or a list. An em dash denotes missing data, not zero.
+Use the action button at the right of a mobile row to remove an instrument. You can add it again from search. Watchlists support grouping, adding/removing instruments and percentage sorting. Categories can appear as tabs or a list. An em dash denotes missing data, not zero.
 
 Built-in sources include TradingView, Binance, Yahoo Finance, Eastmoney, Coinbase and credential-configured Alpaca. Coverage differs by source. Automatic selection uses exact instrument mappings; a proxy requires explicit acceptance.
 

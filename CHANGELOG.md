@@ -1,5 +1,14 @@
 # 更新日志 / Changelog
 
+## 1.1.0 — 2027-01-01
+
+- 网页和 App 支持自动识别、手动切换 Desktop、Pad 和 Phone。改进中英文窄屏登录、弹窗在折叠后的定位和绘图工具栏间距。
+- iOS 使用 UIKit 铰链状态，Android 使用 Jetpack WindowManager 的折痕方向、数量和状态。结合网页分区与当前可用空间，横向双折和三折展开时可用双图，合拢及竖向翻盖默认单图并收起绘图工具。
+- iPad 单图平移、缩放时复用绘图层，手势结束后恢复原图层顺序。保留原始像素比，移除测试统计面板。
+- 自选行新增触屏操作入口。移除品种后可从搜索重新添加。涨跌配色跟随主题，表头与价格对齐，显示为 0.00% 的涨跌幅用中性色。合入 [#3](https://github.com/Felix-Theodore-Zeng/Guanlan/pull/3)。
+- 工作区测试分别指定中文和英文，消除系统语言依赖。合入 [#1](https://github.com/Felix-Theodore-Zeng/Guanlan/pull/1)。
+- macOS 仅提供 Apple Silicon 版，Windows 提供 x64 安装版与便携版。Android 沿用 1.0.1 的发布证书。iOS 设备 IPA 需要自行签名。
+
 ## 1.0.1 — 2026-12-11
 
 ### 新增

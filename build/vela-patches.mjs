@@ -90,5 +90,50 @@ export function patchVelaSource(source){
  replace('var DEFAULT_MARGINS = { top: 10, bottom: 10, right: 10 };', 'var DEFAULT_MARGINS = { top: 10, bottom: 10, right: 6 };');
  replace('return Math.max(0.5, Math.floor(barSpacing * 0.7) / 2);', 'return Math.max(0.25, (barSpacing < 3 ? Math.max(0.5, barSpacing - 0.5) : Math.max(1, barSpacing * 0.86)) / 2);');
  replace('return { barSpacing: 8, rightOffset: 6 };', 'return { barSpacing: 5, rightOffset: 6 };');
+ // During single-chart iPad navigation, composite drawings on their existing
+ // transparent layer. At rest repaint all slices in their saved Z order.
+ replace('this.userDrawings?.prepareSlices(this.scene.orderedPanes().map((p) => p.id))',
+         'this.userDrawings?.prepareSlices(this.scene.orderedPanes().map((p) => p.id), this.coords.guanlanMotion)');
+ replace('prepareSlices(paneIds) {','prepareSlices(paneIds, motion = false) {');
+ const bounds='this.lastBounds = new Map(paneIds.map((id) => [id, this.deps.seriesBoundaries(id)]));';
+ replace(bounds, bounds + `
+    this.guanlanOverlay = motion && this.drawings.length > 0;
+    if (this.guanlanOverlay) return new Map();`);
+ replace('const onTop = (d) => !this.isInterleaved(d)', 'const onTop = (d) => this.guanlanOverlay || !this.isInterleaved(d)');
+ // The grid and axis use identical time ticks only within one data paint.
+ const ticks='function viewportTimeTicks(';
+ replace(ticks,`function guanlanGridTicks(coords, scene) {
+   if (!coords.guanlanMotion || !scene.showAxisLabels) return viewportTimeTicks(coords, scene.timezone);
+   const ticks = viewportTimeTicks(coords, scene.timezone, DEFAULT_TIME_TICK_TARGET, scene.format);
+   coords.guanlanGrid = {scene, ticks};
+   return ticks;
+ }
+ function guanlanAxisTicks(coords, scene, count) {
+   const grid = coords.guanlanGrid;
+   return grid && grid.scene === scene && count === DEFAULT_TIME_TICK_TARGET
+     ? grid.ticks : viewportTimeTicks(coords, scene.timezone, count, scene.format);
+ }
+ function guanlanAlreadyClear(layer, coords, blank) {
+   if (!coords.guanlanMotion || !blank) { layer.guanlanClear = null; return false; }
+   if (layer.guanlanClear === layer.canvas) return true;
+   layer.guanlanClear = layer.canvas;
+   return false;
+ }
+ `+ticks);
+ replace('for (const tick of viewportTimeTicks(coords, scene.timezone))','for (const tick of guanlanGridTicks(coords, scene))');
+ replace('viewportTimeTicks(coords, scene.timezone, target, scene.format).map','guanlanAxisTicks(coords, scene, target).map');
+ const gridStart='this.backdropRenderer.render(this.scene, this.coords, this.theme, gridAlpha);';
+ const gridEnd='this.chrome.render(this.scene, this.coords, this.theme, this.axisSurface());';
+ replace(gridStart,'this.coords.guanlanGrid = null; '+gridStart);
+ replace(gridEnd,gridEnd+' this.coords.guanlanGrid = null;');
+ // Clear a hidden layer once per canvas. Any visible paint resets the guard.
+ for (const fields of ['bounds, fillPane','scale, bounds, theme']) {
+   const args='const { bars, data, visible, coords, '+fields+' } = args;';
+   replace(args,args+' if (guanlanAlreadyClear(this, coords, !data || !visible)) return;');
+ }
+ const crosshair=`beginPlotFrame(ctx, dpr);
+    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+    if (separatorHoverY !== null) this.drawSeparatorHover`;
+ replace(crosshair,'if (guanlanAlreadyClear(this, coords, !scene.crosshair && separatorHoverY === null && !external)) return; '+crosshair);
  return source;
 }

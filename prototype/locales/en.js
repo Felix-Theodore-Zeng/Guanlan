@@ -243,6 +243,8 @@ export default {
   "回放中": "Replaying",
   "更多操作：添加警报 / 添加到自选表 / 笔记": "More: Add alert / Add to watchlist / Notes",
   "更多操作": "More",
+  "更多操作 · {0}": "More actions for {0}",
+  "重新添加": "Add back",
   "为{21}添加比较": "Compare with {21}",
   "添加比较": "Add comparison",
   "聚焦{24}图表": "Focus {24} chart",

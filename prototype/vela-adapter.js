@@ -1,3 +1,4 @@
+import {uiLanguage} from './i18n.js';
 import {chartLocale,translateText} from './i18n.js';
 import {samePriceBasis,basisScope,toChartPrice} from './price-basis.js';
 import {splitMarks} from './split-marks.js';
@@ -33,6 +34,161 @@ const readFavBarPos = () => { try { const v = JSON.parse(localStorage.getItem(FA
 const writeFavBarPos = (pos) => { try { if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) localStorage.setItem(FAV_BAR_POS_KEY, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) })); } catch {} };
 const mergeOrdered = (saved, live) => { const liveList = [...new Set((live || []).map(x => String(x)).filter(Boolean))]; if (!Array.isArray(saved) || !saved.length) return liveList; const liveSet = new Set(liveList); const out = []; for (const x of saved) { const k = String(x); if (liveSet.has(k) && !out.includes(k)) out.push(k); } for (const x of liveList) { if (!out.includes(x)) out.push(x); } return out; };
 const closeFavPopover = (owner) => { if (typeof document !== 'undefined') document.querySelectorAll('.vela-fav-popover,.vela-tv-fav-ghost,.vela-tv-fav-tip').forEach(el => { if(owner&&el._owner!==owner)return;el._cleanup?.(); el.remove(); }); };
+// Mobile menus share the chart's safe area. The on-screen keyboard can pan
+// or shrink the visual viewport without changing the layout viewport.
+function fitChartMenu(menu, anchor, kind) {
+  const root = document.documentElement, vv = window.visualViewport;
+  const nav = document.getElementById('tv-mobile-tabbar');
+  const bar = nav?.getBoundingClientRect();
+  const pads = getComputedStyle(nav || root);
+  const safe = getComputedStyle(document.querySelector('.app-shell') || root);
+  const x = vv?.offsetLeft || 0, y = vv?.offsetTop || 0;
+  const left = Math.max(x, parseFloat(pads.paddingLeft));
+  const top = Math.max(y, parseFloat(safe.paddingTop));
+  const right = Math.min(root.clientWidth - parseFloat(pads.paddingRight), x + (vv?.width || root.clientWidth));
+  const bottom = Math.min(root.clientHeight, y + (vv?.height || root.clientHeight),
+    bar?.height ? bar.top : Infinity);
+  if (right <= left || bottom <= top) return;
+
+  const gap = Math.min(parseFloat(getComputedStyle(menu).fontSize) / 2,
+    (right - left) / 20, (bottom - top) / 20);
+  menu.style.maxWidth = Math.floor(right - left - gap * 2) + 'px';
+  menu.style.maxHeight = Math.floor(bottom - top - gap * 2) + 'px';
+  const favorites = kind === 'favorites';
+  if (favorites) {
+    // When even one result cannot fit under the search field, scroll the
+    // whole menu. Test the field and row themselves, not the model or size.
+    const field = menu.querySelector('input');
+    const row = menu.querySelector('.vela-fav-pop-row');
+    const need = field.offsetHeight + (row?.offsetHeight || field.offsetHeight);
+    menu.classList.toggle('ip-short-menu', menu.clientHeight < need + gap * 3);
+  }
+  const a = anchor.getBoundingClientRect(), box = menu.getBoundingClientRect();
+  const targetX = favorites ? a.left : a.right + gap;
+  let targetY = a.top;
+  if (favorites) {
+    targetY = a.top - box.height - gap;
+    if (targetY < top + gap && a.bottom + gap + box.height <= bottom - gap) targetY = a.bottom + gap;
+  }
+  menu.style.left = Math.max(left + gap, Math.min(targetX, right - gap - box.width)) + 'px';
+  menu.style.top = Math.max(top + gap, Math.min(targetY, bottom - gap - box.height)) + 'px';
+}
+
+// Keep the original translated text in the accessibility tree. Measure the
+// natural label width so font scale and language can change independently.
+function observeFavoriteLabel(strip, button) {
+  if (typeof ResizeObserver !== 'function') return;
+  const label = document.createElement('span');
+  label.append(...button.childNodes);
+  button.append(label);
+  const observer = new ResizeObserver(() => {
+    const area = getComputedStyle(strip), style = getComputedStyle(button);
+    const available = strip.clientWidth - parseFloat(area.paddingLeft) - parseFloat(area.paddingRight);
+    const required = label.offsetWidth + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+      + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+    button.classList.toggle('ip-star-only', required > available);
+  });
+  observer.observe(strip);
+  observer.observe(label);
+  return observer;
+}
+
+function trackChartMenu(menu, anchor, kind) {
+  let frame = 0;
+  const host = anchor.closest('.vela-fav-strip,.vela-dtb') || anchor.parentElement;
+  const viewport = window.visualViewport;
+  const update = () => {
+    frame = 0;
+    if (!menu.isConnected) return;
+    // Starring an item replaces the launcher, but leaves its strip in place.
+    if (!anchor.isConnected && kind === 'favorites') {
+      anchor = host?.querySelector('.vela-fav-manage-btn') || anchor;
+      menu._anchor = anchor;
+    }
+    if (!anchor.isConnected || !anchor.getClientRects().length || !document.body.classList.contains('tv-mobile')) {
+      menu._cleanup?.();
+      menu.remove();
+      return;
+    }
+    fitChartMenu(menu, anchor, kind);
+  };
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
+  const events = [[window,'resize'], [window,'orientationchange'], [viewport,'resize'],
+    [viewport,'scroll'], [host,'scroll']];
+  for (const [target, type] of events) target?.addEventListener(type, schedule, {passive:true});
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(schedule) : null;
+  for (const node of [menu, host, anchor.closest('.chart-card'), document.getElementById('tv-mobile-tabbar')]) {
+    if (node) observer?.observe(node);
+  }
+  const cleanup = menu._cleanup;
+  menu._cleanup = () => {
+    if (frame) cancelAnimationFrame(frame);
+    observer?.disconnect();
+    for (const [target, type] of events) target?.removeEventListener(type, schedule);
+    cleanup?.();
+  };
+  update();
+}
+
+// On a single iPad chart, paint user drawings in the existing transparent
+// drawing canvas during navigation. Leave the data and pixel ratio alone.
+function bindPadMotion(surface, container) {
+  const renderer=surface.chart.renderer?.renderer;
+  if (!renderer?.plot || !renderer.coords || !renderer.scheduler) return () => {};
+  const plot=renderer.plot;
+  const pointers=new Set();
+  let active=false, idle=0;
+  const eligible=()=>!surface.destroyed && surface.options.padChartVisible?.()
+    && !!container.closest('#chart-grid.layout-1')
+    && !surface.chart.drawings.getTool() && !surface.chart.drawings.getMode();
+  function stop(){
+    clearTimeout(idle);
+    if (!active) return;
+    active=false;
+    renderer.coords.guanlanMotion=false;
+    // The next combined paint restores the original Z order and clears
+    // the foreground copy together. Never resize or reconstruct the chart.
+    if (!surface.destroyed && renderer.userDrawings?.guanlanOverlay)
+      renderer.scheduler.invalidate(3);
+  }
+  function deferStop(){
+    clearTimeout(idle);
+    idle=setTimeout(stop,200);
+  }
+  function begin(e){
+    if (e.pointerType==='pen'||!eligible()) {stop();return;}
+    pointers.add(e.pointerId);
+  }
+  function move(e){
+    if(e.type!=='wheel'&&!pointers.has(e.pointerId))return;
+    // An existing selection can remain while panning over empty plot space.
+    // Never change rendering modes while manipulating a drawing or its handles.
+    const interaction=renderer.userDrawings?.interaction;
+    if(interaction?.pressedId?.() || interaction?.marqueeRect?.()) {stop();return;}
+    if(!active){
+      if(!eligible())return;
+      active=true;
+      renderer.coords.guanlanMotion=true;
+    }
+    deferStop();
+  }
+  function end(e){
+    if(!pointers.delete(e.pointerId)||pointers.size)return;
+    if(e.type==='pointercancel')stop();
+    else if(active)deferStop();
+  }
+  function reset(){pointers.clear();stop();}
+  const off=surface.chart.on('viewport:changed',()=>{if(active)deferStop();});
+  const hooks=[[plot,'pointerdown',begin],[plot,'pointermove',move],[plot,'wheel',move],
+    [window,'pointerup',end],[window,'pointercancel',end],[window,'blur',reset],
+    [window,'resize',reset],[document,'visibilitychange',reset]];
+  for(const [el,event,fn] of hooks)el.addEventListener(event,fn,{capture:true,passive:true});
+  return ()=>{
+    for(const [el,event,fn] of hooks)el.removeEventListener(event,fn,true);
+    off();reset();
+  };
+}
+
 const VELA_ALIASES = {
   cursor: null, trend: 'trendline', extended: 'extendedline', horizontal: 'hline',
   horizontalRay: 'hray', vertical: 'vline', cross: 'crossline', info: 'infoline',
@@ -232,6 +388,7 @@ export class ChartSurface {
     const chart = this.chart;
     this.interactionBinding=bindChartInteraction(chart,{shouldCapture:()=>this.initialReady&&!this.suppress&&!this.restoringState&&!this.destroyed,onError:message=>this.options.onSettingsError?.(message)});
     this.unsubs.push(()=>this.interactionBinding.destroy());
+    this.unsubs.push(bindPadMotion(this, container));
     this.applyInteractionSettings();
     this.analysisTools=globalThis.VelaAnalysis?.installAnalysisData?.(chart,{element:container,source:()=>this.analysisSource(),loadBars:async request=>{
       const response=await this.options.loadBars?.(this.options.asset.id,request.preferredTimeframe,{from:request.from,to:request.to,limit:request.maxBars});
@@ -278,7 +435,16 @@ export class ChartSurface {
       const x = time === null || !range ? null : Math.min(1, Math.max(0, (time - range.from) / (range.to - range.from || 1)));
       this.options.onCrosshair?.(x, { time: time === null ? null : time / 1000 });
     }));
-    this.unsubs.push(chart.on('viewport:changed', (range) => { this.comparisonRangeError=null;this.syncComparisonScale();this.options.onViewportChange?.(range);this.notifyComparison(); this.scheduleStateChange(); }));
+    this.unsubs.push(chart.on('viewport:changed', range => {
+      this.comparisonRangeError=null;
+      const tablet=this.options.padChartVisible?.();
+      if (tablet) {
+        if (!this.chart.renderer.get('scaleMode')) this.chart.renderer.set('scaleMode','price');
+      } else this.syncComparisonScale();
+      this.options.onViewportChange?.(range);
+      if (!tablet || this.options.comparisons?.length) this.notifyComparison();
+      this.scheduleStateChange();
+    }));
     this.unsubs.push(this.workspace.on('state:changed', () => { this.renderTopbarFavorites(); this.scheduleStateChange(); }));
     this.unsubs.push(chart.on('pane:changed', () => {this.applyPendingPaneSizes();this.applyPendingPriceScales();this.scheduleStateChange();}));
     this.unsubs.push(chart.on('indicator:added', () => {this.applyPendingPaneSizes();this.applyPendingPriceScales();this.scheduleStateChange();}));
@@ -541,6 +707,11 @@ export class ChartSurface {
       const host = menu.parentElement;
       const anchor = host.querySelector('.vela-open') || host;
       const r = anchor.getBoundingClientRect(), h = host.getBoundingClientRect();
+      if (document.body.classList.contains('tv-mobile')) {
+        Object.assign(menu.style, {position:'fixed', zIndex:'100'});
+        fitChartMenu(menu, anchor, 'flyout');
+        continue;
+      }
       const width = menu.offsetWidth || 260;
       const maxHeight = Math.min(520, window.innerHeight - 16);
       const height = Math.min(menu.scrollHeight + 2, maxHeight);
@@ -548,6 +719,37 @@ export class ChartSurface {
     }
   }
   resize() { if (!this.destroyed) { this.workspace.resize();if(this.deferredViewport)this.scheduleViewportRestore();this.positionMenus?.(); } }
+  // Reserve space only in the card that actually owns a visible toolbar.
+  // Focus changes, splits and the drawing toggle can resize it independently.
+  trackToolbarWidth(toolbar) {
+    if (!toolbar || toolbar === this.observedToolbar) return;
+    const card = this.container.closest('.chart-card');
+    if (!card) return;
+    this.toolbarObserver?.disconnect();
+    this.observedToolbar = toolbar;
+    const actions = card.querySelector('.chart-bottom-actions');
+    const overlay = card.querySelector('.chart-tv-overlay');
+    const sync = () => {
+      const width = toolbar.getBoundingClientRect().width;
+      const next = width > 0 ? width + 'px' : '';
+      if (card.style.getPropertyValue('--ip-tool-width') !== next)
+        card.style.setProperty('--ip-tool-width', next);
+      if (actions && overlay && actions.offsetHeight && document.body.classList.contains('tv-mobile')) {
+        const room = Math.max(0, actions.offsetTop - overlay.offsetTop * 2);
+        if (overlay.style.getPropertyValue('--ip-label-room') !== room + 'px')
+          overlay.style.setProperty('--ip-label-room', room + 'px');
+        overlay.classList.toggle('ip-scroll-label', overlay.scrollHeight > overlay.clientHeight + 1);
+      }
+    };
+    this.syncToolbarWidth = sync;
+    if (typeof ResizeObserver === 'function') {
+      this.toolbarObserver = new ResizeObserver(sync);
+      for (const node of [toolbar, card, actions, overlay, overlay?.firstElementChild]) {
+        if (node) this.toolbarObserver.observe(node);
+      }
+    }
+    sync();
+  }
   setToolbarVisible(visible) {
     this.options.nativeToolbar = Boolean(visible);
     // Vela 0.11 has no runtime setter for the workspace's shared toolbar. Its
@@ -555,8 +757,10 @@ export class ChartSurface {
     // the workspace host (verified class in the pinned distribution) without
     // touching private library fields or recreating charts / their state.
     const host = this.container.querySelector('.vela-ws-toolbar');
+    this.trackToolbarWidth(host);
     if (host && host.style.display === (visible ? '' : 'none')) return;
     if (host) { host.style.display = visible ? '' : 'none'; host.setAttribute('aria-hidden', String(!visible)); }
+    this.syncToolbarWidth?.();
     if (!visible) { this.cancelDrawing(); this.chart.drawings.select(null); }
     this.resize();
   }
@@ -567,6 +771,9 @@ export class ChartSurface {
     clean(()=>closeFavPopover(this));clean(()=>closeDtbMenu(this));
     clean(()=>this._favBarEl?.remove());this._favBarEl=null;
     clean(()=>this.menuObserver?.disconnect());
+    clean(()=>this.favLabelObserver?.disconnect());
+    clean(()=>this.toolbarObserver?.disconnect());
+    this.observedToolbar = this.syncToolbarWidth = null;
     clean(()=>this.clearDeferredViewport());
     clean(()=>this.contentTools?.destroy());clean(()=>this.analysisTools?.dispose());
     clearTimeout(this.alertEditTimer);clearTimeout(this.stateTimer);
@@ -966,12 +1173,16 @@ export class ChartSurface {
     buildMenu(menu);
     document.body.appendChild(menu);
     arrowBtn?.classList.add('open');
-    const ar = anchorEl.getBoundingClientRect();
-    const mw = menu.offsetWidth || 236, mh = menu.offsetHeight || 170;
-    const left = Math.max(8, Math.min(ar.right + 6, window.innerWidth - mw - 8));
-    const top = Math.max(8, Math.min(ar.top - 4, window.innerHeight - mh - 8));
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    if (document.body.classList.contains('tv-mobile')) {
+      trackChartMenu(menu, anchorEl, 'tools');
+    } else {
+      const ar = anchorEl.getBoundingClientRect();
+      const mw = menu.offsetWidth || 236, mh = menu.offsetHeight || 170;
+      const left = Math.max(8, Math.min(ar.right + 6, window.innerWidth - mw - 8));
+      const top = Math.max(8, Math.min(ar.top - 4, window.innerHeight - mh - 8));
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+    }
     document.addEventListener('pointerdown', onOutside, true);
     document.addEventListener('keydown', onEsc, true);
   }
@@ -1456,10 +1667,13 @@ export class ChartSurface {
       const favTools = this.chart.drawings?.favorites?.() || [];
       const mgr = document.createElement('button');
       mgr.type = 'button'; mgr.className = 'vela-fav-manage-btn';
+      mgr.dataset.hasFavorites = String(Boolean(favTools.length || favInds.length));
       mgr.title = '管理收藏的常用指标与画图工具';
       mgr.textContent = (favTools.length || favInds.length) ? '★ 收藏' : '＋ 收藏指标/工具';
       mgr.addEventListener('click', (e) => { e.stopPropagation(); void this.openFavoritesPopover(mgr); });
       strip.appendChild(mgr);
+      this.favLabelObserver?.disconnect();
+      if (document.body.classList.contains('tv-mobile')) this.favLabelObserver = observeFavoriteLabel(strip, mgr);
     }
     this.renderFloatingFavBar();
   }
@@ -1518,11 +1732,12 @@ export class ChartSurface {
     };
     renderBody();
     search.addEventListener('input', renderBody);
+    if (document.body.classList.contains('tv-mobile') && uiLanguage() === 'en') {
+      search.placeholder = 'Search indicators / tools';
+    }
+    search.setAttribute('aria-label', search.placeholder);
     pop.append(head, body);
     document.body.appendChild(pop);
-    const ar = anchor.getBoundingClientRect();
-    pop.style.left = `${Math.max(8, Math.min(ar.left, window.innerWidth - 308))}px`;
-    pop.style.top = `${Math.min(ar.bottom + 6, window.innerHeight - 240)}px`;
     const cleanup = () => closeFavPopover();
     const onOutside = (ev) => { if (!pop.contains(ev.target) && ev.target !== anchor) cleanup(); };
     const onEsc = (ev) => { if (ev.key === 'Escape') cleanup(); };
@@ -1530,7 +1745,16 @@ export class ChartSurface {
     pop._cleanup = () => { clearTimeout(focusTimer); document.removeEventListener('pointerdown', onOutside, true); document.removeEventListener('keydown', onEsc, true); };
     document.addEventListener('pointerdown', onOutside, true);
     document.addEventListener('keydown', onEsc, true);
-    focusTimer=setTimeout(() => search.focus(), 10);
+    if (document.body.classList.contains('tv-mobile')) {
+      // On a short cover display the keyboard can leave less than one row.
+      // Open it only when the user taps Search.
+      trackChartMenu(pop, anchor, 'favorites');
+    } else {
+      const ar = anchor.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(ar.left, window.innerWidth - 308))}px`;
+      pop.style.top = `${Math.min(ar.bottom + 6, window.innerHeight - 240)}px`;
+      focusTimer=setTimeout(() => search.focus(), 10);
+    }
   }
   setAllFlag(key, enabled, before) {
     const restrictive = key === 'visible' ? !enabled : enabled;

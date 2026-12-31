@@ -2,14 +2,14 @@
 
 个人多市场看盘、技术分析和 AI 投研工具。macOS、Windows、iOS、Android 和 Web 共用行情、图表、账户与同步逻辑；移动端能够独立运行。
 
-[English](README.en.md) · [完整使用说明](docs/MANUAL.zh-CN.md) · [下载 1.0.1](https://github.com/Felix-Theodore-Zeng/Guanlan/releases/tag/v1.0.1) · [构建说明](docs/BUILD.md) · [iOS 安装与自动续签](docs/IOS-SIDESTORE.zh-CN.md)
+[English](README.en.md) · [完整使用说明](docs/MANUAL.zh-CN.md) · [下载发行包](https://github.com/Felix-Theodore-Zeng/Guanlan/releases) · [构建说明](docs/BUILD.md) · [iOS 安装与自动续签](docs/IOS-SIDESTORE.zh-CN.md)
 
-1.0.1 在 1.0.0 基础上新增图表指标跨设备同步（设置 > 同步中可关闭），并重建所有安装包；Android 改用新发布密钥签名，升级须先卸载旧版。详见 [更新日志](CHANGELOG.md)、[发布包与源码对应关系](docs/RELEASE-SOURCES.md) 和[验证记录](docs/VALIDATION.md)。
+1.1.0 支持自动识别及手动切换桌面、平板和手机布局。原生 App 结合铰链状态与网页窗口信息，横向双折和三折展开后可用双图，竖向翻盖保持手机布局。此版本改进了 iPad 画线平移、缩放和移动端自选管理。详见 [更新日志](CHANGELOG.md)、[发布包与源码对应关系](docs/RELEASE-SOURCES.md) 和[验证记录](docs/VALIDATION.md)。
 
 ## 功能
 
 - **真实行情与搜索**：TradingView、Binance、Yahoo Finance、东方财富，以及可配置的第三方 HTTP 行情与远程品种搜索。可用市场、周期、历史深度和实时权限取决于数据源。
-- **多图与叠加**：桌面最多四图；普通手机单图，平板和折叠展开最多双图。主图保留蜡烛，其他品种用实线叠加，可复用均线设置；单双图切换保留缩放和配置。
+- **多图与叠加**：桌面最多四图；普通手机单图，平板和横向折叠屏展开时最多双图。主图保留蜡烛，其他品种用实线叠加，可复用均线设置；单双图切换保留缩放和配置。
 - **技术分析**：趋势线、斐波那契、江恩、形态、弧线、文字、图片、表格、测量、成交量分布与 TPO 等绘图；指标、回放、对象树、收藏工具、撤销重做。图表引擎基于开源 [Vela](https://velacharts.dev)。
 - **可配置交互**：鼠标锚点缩放、缩放步长、全局动画、附属指标高度、面板开闭和尺寸、布局保存；移动端按屏幕形态自动启用绘图。
 - **统一价格口径**：数据源原口径、不复权、前复权及高级后复权；事件标记；涨跌额和涨跌幅可选择数据源或前一交易日日 K 收盘价。
@@ -21,7 +21,7 @@
 
 从 [Releases](https://github.com/Felix-Theodore-Zeng/Guanlan/releases) 下载适合设备的包。分发包不含预设账户、行情登录或 AI 密钥。第一次启动设置自己的用户名、密码，并保存恢复文件。
 
-macOS 包分别提供 Apple Silicon 和 Intel 版本；Windows 提供安装版、免安装版和 ZIP。Android 为签名 release APK。iOS IPA 未包含 Apple 分发签名，需要自行签名后安装；它不能直接安装到模拟器。macOS 未公证，Windows 未使用商业代码签名证书。
+macOS 提供 Apple Silicon 版。Windows 提供 x64 安装版和便携版。Android 为签名 release APK。iOS IPA 未包含 Apple 分发签名，需要自行签名后安装；它不能直接安装到模拟器。macOS 未公证，Windows 未使用商业代码签名证书。
 
 本地 Web：
 

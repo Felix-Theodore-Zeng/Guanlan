@@ -33,9 +33,15 @@ class GuanlanBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.showsHorizontalScrollIndicator = false
         if #available(iOS 27.1, *) {
             view.addInteraction(UIHingeInteraction { [weak self] _, update in
-                guard let self, let hinge = update.hinge else { return }
-                self.deviceProfile.foldable = true
-                self.deviceProfile.hingeOpen = hinge.status == .partiallyOpen || hinge.status == .fullyOpen
+                guard let self else { return }
+                // Unknown and unavailable are not evidence of a closed hinge.
+                self.deviceProfile.foldable = update.hinge != nil
+                switch update.hinge?.status {
+                case .closed: self.deviceProfile.posture = "closed"
+                case .partiallyOpen: self.deviceProfile.posture = "half-open"
+                case .fullyOpen: self.deviceProfile.posture = "flat"
+                default: self.deviceProfile.posture = "unknown"
+                }
                 self.deviceProfile.emitProfile()
             })
         }
@@ -127,7 +133,8 @@ public class DeviceProfilePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticati
     }
     private var requests = [String: BoundedHTTP]()
     var foldable = false
-    var hingeOpen = false
+    var posture = "unknown"
+    private var hingeOpen: Bool { posture == "half-open" || posture == "flat" }
     private var lastProfile = ""
     private func profile() -> [String: Any] {
         let size = bridge?.viewController?.view.bounds.size ?? .zero
@@ -137,7 +144,7 @@ public class DeviceProfilePlugin: CAPPlugin, CAPBridgedPlugin, ASWebAuthenticati
         let safe = bridge?.viewController?.view.safeAreaInsets ?? .zero
         return ["platform": "ios", "width": size.width, "height": size.height,
                 "tablet": tablet, "phone": !tablet && !(foldable && hingeOpen),
-                "foldable": foldable, "expanded": foldable && hingeOpen,
+                "foldable": foldable, "expanded": foldable && hingeOpen, "posture": posture,
                 "safeArea": ["top":safe.top,"right":safe.right,"bottom":safe.bottom,"left":safe.left]]
     }
     @objc public func request(_ call: CAPPluginCall) {

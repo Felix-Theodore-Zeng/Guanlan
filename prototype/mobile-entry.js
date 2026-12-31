@@ -58,7 +58,7 @@ const ai=createMobileAI({fetcher:nativeFetch,chatgpt});
 const alerts=createMobileAlerts({market,notifications:LocalNotifications});
 const runtime=createMobileRuntime({registry,market,tv,ai,customSources,alerts,fetcher:nativeFetch,localURL});
 globalThis.fetch=runtime.fetch;
-const profileListener=await DeviceProfile.addListener('profileChanged',next=>{applyProfile(next);dispatchEvent(new Event('resize'));});
+const profileListener=await DeviceProfile.addListener('profileChanged',next=>{applyProfile(next);dispatchEvent(new Event('guanlan-device-profile'));dispatchEvent(new Event('resize'));});
 // WKWebView cannot use HTML's download attribute. Share only files the user
 // explicitly exports; the cache copy is removed after the native sheet closes.
 const click=HTMLAnchorElement.prototype.click;

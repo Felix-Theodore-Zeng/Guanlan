@@ -1,0 +1,111 @@
+.ip-login-title,.ip-layout{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ip-login-title>span{padding:4px 10px;border-radius:14px;background:#203e3f;color:#88e3c5;font-size:12px;font-weight:600}
+.ip-login-title h1{font-size:24px}
+.ip-layout{flex:none;font-size:14px;flex-wrap:wrap}
+.ip-choices{display:flex;padding:3px;gap:3px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.ip-login .ip-choices{background:#10161e;border-color:#394554}
+body .ip-choices button,#account-gate .ip-choices button{font:inherit;font-weight:500;min-width:56px;min-height:38px;flex:1 0 auto;border:none;border-radius:7px;background:transparent;color:inherit;padding:4px 10px;touch-action:manipulation}
+body .ip-choices button[aria-pressed=true],#account-gate .ip-choices button[aria-pressed=true]{background:#77dbc0;color:#102119;font-weight:650}
+.ip-choices button:focus-visible,.ip-layout select:focus-visible{outline:2px solid #41bdab;outline-offset:1px}
+.ip-menu{border:1px solid var(--line-soft);background:var(--surface);padding:10px 14px;border-radius:12px}
+.ip-desktop{padding:0 5px;position:relative;z-index:3}
+.ip-desktop select{font:600 12px/1.2 system-ui;min-height:32px;border:1px solid var(--line);border-radius:6px;color:var(--mint);background:var(--surface);padding:3px 6px;max-width:148px}
+body:not(.tv-mobile) .workspace-tabs{overflow-x:auto;scrollbar-width:none}
+body:not(.tv-mobile) .workspace-actions{min-width:0}
+/* The locked workspace is invisible, but its desktop columns can still widen the mobile viewport. */
+html[data-account-locked] body>.app-shell{min-height:0;overflow:clip}
+#account-gate{align-items:safe center;max-width:100vw;grid-template-columns:minmax(0,1fr)}
+#account-gate .ip-login-title h1,#account-gate #account-error{overflow-wrap:anywhere}
+#account-gate .ip-login-title>span{flex-shrink:0}
+#account-gate :is(label,input,select){min-width:0}
+#account-gate .account-card{margin:auto;gap:11px;min-width:0}
+#account-gate #account-error:empty{display:none}
+@media(max-width:540px),(max-height:770px){
+  #account-gate{padding:12px}
+  #account-gate .account-card{padding:16px;gap:8px}
+  #account-gate .account-card h1{font-size:21px}
+  .ip-choices{flex-grow:1}
+}
+.ip-layout [data-resolved-mode]{font-size:12px;font-weight:550;color:var(--muted);font-variant-numeric:tabular-nums}
+.ip-login [data-resolved-mode]{color:#a3bbce}
+.ip-login,.ip-menu{display:grid;grid-template-columns:1fr auto;gap:7px 12px}
+.ip-choices{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}
+.ip-choices button,#account-gate .ip-choices button,body .ip-choices button{padding:5px 1px;min-width:0;min-height:40px;white-space:nowrap}
+@media(min-width:590px){.ip-menu{grid-template-columns:auto 1fr minmax(284px,44%)}.ip-menu .ip-choices{grid-column:3}}
+@media(max-width:370px){.ip-choices{font-size:13px}.ip-login-title h1{font-size:18px}}
+
+@media(max-width:309px){
+  #account-gate .ip-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Keep the search field visible and let only the results list scroll. */
+body.tv-mobile .vela-fav-popover,
+body.tv-mobile .vela-tv-dtb-menu,
+body.tv-mobile .vela-dtb-flyout{box-sizing:border-box;overscroll-behavior:contain}
+body.tv-mobile .vela-fav-popover{width:22em;height:30em}
+body.tv-mobile .vela-fav-pop-head{flex:none;padding:.5em .7em}
+body.tv-mobile .vela-fav-pop-body{flex:1 1 auto;min-height:0;overscroll-behavior:contain;overflow-x:hidden;overflow-y:auto}
+body.tv-mobile .vela-fav-pop-body>*,
+body.tv-mobile .vela-tv-dtb-menu>*{flex:none}
+body.tv-mobile .vela-fav-pop-row{min-width:0;white-space:normal;overflow-wrap:anywhere}
+body.tv-mobile .vela-fav-pop-row .vela-fav-star{flex:none}
+body.tv-mobile .vela-fav-pop-row>span:not(.vela-fav-icon,.vela-fav-star){min-width:0}
+body.tv-mobile .vela-tv-dtb-menu,
+body.tv-mobile .vela-dtb-flyout{min-width:0;overflow-y:auto}
+body.tv-mobile .vela-tv-dtb-menu{width:21em}
+body.tv-mobile .vela-fav-popover.ip-short-menu{overflow-y:auto}
+body.tv-mobile .ip-short-menu .vela-fav-pop-head{padding:0 .4em}
+body.tv-mobile .ip-short-menu .vela-fav-pop-head input{padding:.25em .4em}
+body.tv-mobile .ip-short-menu .vela-fav-pop-body{overflow:visible;flex:none}
+body.tv-mobile .vela-fav-manage-btn{position:relative;padding-inline:.45em!important}
+body.tv-mobile .vela-fav-manage-btn>span{flex:none;width:max-content}
+body.tv-mobile .vela-fav-manage-btn.ip-star-only{justify-content:center;min-width:0;width:min(2.6em,100%);padding-inline:0!important;overflow:hidden}
+body.tv-mobile .ip-star-only>span{position:absolute;clip-path:inset(50%);pointer-events:none}
+body.tv-mobile .ip-star-only::before{content:'☆';font:1.3rem/1 system-ui}
+body.tv-mobile .ip-star-only[data-has-favorites=true]::before{content:'★'}
+
+/* Move labels, clickable metadata and lower actions together, including on
+   a single chart with drawing manually enabled. The other pane stays put. */
+body.tv-mobile #chart-grid .chart-card{
+  --ip-chart-inset:calc(var(--ip-tool-width, 0px) + .55em);
+}
+body.tv-mobile #chart-grid .chart-tv-overlay,
+body.tv-mobile #chart-grid .chart-bottom-actions{
+  left:var(--ip-chart-inset)!important;
+  max-width:calc(100% - var(--ip-chart-inset) - .55em);
+}
+body.tv-mobile #chart-grid .chart-tv-overlay{
+  right:.55em!important;
+  max-width:calc(100% - var(--ip-chart-inset) - 4.8em);
+}
+body.tv-mobile #chart-grid .chart-tv-row1{display:grid;grid-template-columns:minmax(0,1fr) auto}
+body.tv-mobile #chart-grid .chart-card-head{max-width:100%!important;justify-self:start}
+body.tv-mobile #chart-grid .asset-title strong{white-space:normal;overflow-wrap:anywhere}
+
+body.tv-mobile #chart-grid .chart-bottom-actions>button{flex:0 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.25;padding-inline:.38em!important}
+body.tv-mobile #chart-grid .chart-ohlcv{flex-basis:100%}
+
+body.tv-mobile #chart-grid .chart-tv-overlay{max-height:var(--ip-label-room,none);overflow-y:auto;scrollbar-width:none}
+body.tv-mobile #chart-grid .chart-tv-overlay>*{flex:none}
+body.tv-mobile #chart-grid .chart-tv-overlay.ip-scroll-label{pointer-events:auto;overscroll-behavior:contain}
+
+/* Give touch users a separate actions column. Reserve its width in the
+   header as well, with the quote aligned to its matching price column. */
+.watch-actions{display:none}
+body.tv-mobile .watchlist{--actions:2.75rem;--watch-gap:clamp(.15rem,1vw,.5rem);--watch-gutter:clamp(.35rem,1.5vw,.875rem);--watch-tracks:minmax(0,1fr) clamp(5.1rem,23vw,5.5rem) clamp(4.4rem,20vw,4.875rem) var(--actions)}
+body.tv-mobile .watchlist .watch-row,body.tv-mobile .watchlist .watchlist-labels{
+ grid-template-columns:var(--watch-tracks)!important;padding-inline:var(--watch-gutter) 0!important;column-gap:var(--watch-gap)!important}
+body.tv-mobile .watchlist .watch-actions{display:grid;place-items:center;align-self:center;min-height:var(--actions);width:100%;color:var(--muted);font-size:1.15rem;line-height:1;border-radius:.5rem;touch-action:manipulation}
+body.tv-mobile .watch-actions:is(:active,:focus-visible){background:var(--raised);color:var(--text)}
+body.tv-mobile .watchlist .watch-asset{gap:var(--watch-gap)}
+body.tv-mobile .watchlist .watch-price{min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.tv-mobile .watchlist .watch-change{min-width:0;max-width:100%;width:100%;padding-inline:.1rem}
+body.tv-mobile .watchlist .watch-row{container-type:inline-size}
+@container (max-width:21rem){
+ body.tv-mobile .watchlist .watch-row .watch-asset .asset-icon{display:none!important}
+}
+body.tv-mobile #watch-group-menu[data-menu-mode=full]{
+ z-index:12000;max-width:min(19rem,calc(100vw - 1rem));max-height:calc(100dvh - 1rem - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px));overflow:auto;overscroll-behavior:contain}
+body.tv-mobile #watch-group-menu[data-menu-mode=full]>*{flex:none}
+body.tv-mobile #watch-group-menu[data-menu-mode=full] button{min-height:2.75rem;font-size:.9rem;white-space:normal;overflow-wrap:anywhere}
+body.tv-mobile #watch-group-menu[data-menu-mode=full] .watch-group-menu-title{font-size:.8rem}
