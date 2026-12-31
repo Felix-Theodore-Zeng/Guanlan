@@ -62,4 +62,6 @@ npm test
 
 ## 许可
 
-MIT，见 [LICENSE](LICENSE)。依赖及图表引擎保留各自版权、许可和署名；不包含 DMCharts、EzyView 或 OpenChart 的私有资源。
+观澜当前版本中由项目权利人授权的原创内容采用 [MIT + No Capture（MITNC-1.1）](LICENSE)。这是一份附有使用限制的源码可用许可证。第 2 条按 AI 模型训练、研究限制和特权访问等行为界定排除范围，并规定例外情形及独立用户使用第三方 AI 服务的条件。
+
+已按 MIT 发布的版本（包括 [v1.1.0](https://github.com/Felix-Theodore-Zeng/Guanlan/blob/v1.1.0/LICENSE)）和此前按 MIT 授权的贡献仍保留原许可。依赖及图表引擎保留各自版权、许可和署名，详见[许可声明](THIRD_PARTY_NOTICES.md)。本项目不包含 DMCharts、EzyView 或 OpenChart 的私有资源。

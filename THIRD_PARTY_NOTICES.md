@@ -1,6 +1,9 @@
 # Third-party notices
 
-Original Guanlan code is licensed under the MIT License in `LICENSE`.
+The project license for original Guanlan material is MIT + No Capture
+(MITNC-1.1). See `LICENSE` for the full terms. The original MIT grant for
+earlier releases and MIT-licensed contributions is preserved below.
+
 Third-party components retain their own licenses; the project license does not
 relicense them or grant rights to third-party market data.
 
@@ -22,3 +25,32 @@ their trademarks, proprietary assets and application distributions are not
 relicensed or included by this license.
 
 The Vela 0.11.0 bundle is modified by `build/vela-patches.mjs` for candle density, axis typography, zoom limits, wheel normalization, touch gestures and loading-animation cleanup. These source patches are reapplied at build time and fail if the pinned upstream patterns change. Upstream copyright, license, NOTICE and visible attribution are retained.
+
+## Earlier MIT releases and contributions
+
+The following notice applies to material previously distributed under MIT,
+including the contributions in pull requests #1 and #3.
+
+```text
+MIT License
+
+Copyright (c) 2026 Felix-Theodore-Zeng and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

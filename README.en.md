@@ -59,4 +59,6 @@ npm test
 
 [Developer handoff](docs/HANDOFF.md) · [Handoff prompt](docs/HANDOFF-PROMPT.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-MIT; see [LICENSE](LICENSE). Dependencies retain their licenses and attribution. No private DMCharts, EzyView or OpenChart assets are distributed.
+The project licenses its original material under [MIT + No Capture (MITNC-1.1)](LICENSE), a source-available license. Section 2 defines exclusions based on AI training practices, asymmetric research restrictions and preferential access. It also describes safe harbors and the conditions for independent use of third-party AI services.
+
+Earlier MIT releases, including [v1.1.0](https://github.com/Felix-Theodore-Zeng/Guanlan/blob/v1.1.0/LICENSE), and contributions already licensed under MIT retain those terms. Dependencies and the chart engine retain their own licenses and attribution. See the [notices](THIRD_PARTY_NOTICES.md). No private DMCharts, EzyView or OpenChart assets are distributed.
