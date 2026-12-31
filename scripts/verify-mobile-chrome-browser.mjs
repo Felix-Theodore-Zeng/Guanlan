@@ -16,6 +16,31 @@ const devices=[
 ];
 try{
  await page.setContent(`<html><head><style>${css}</style></head><body class="tv-mobile" data-mobile-tab="chart"><div class="app-shell wl-managed"><main class="terminal"><div class="chart-toolbar">品种 周期</div><div class="main-workspace"><section class="chart-column"><div class="chart-stage"><div class="chart-area"><div id="chart-grid" class="chart-grid"></div></div></div></section></div></main></div><section id="mobile-menu-view" class="mobile-screen"><header class="m-screen-head">菜单</header><div class="m-screen-body">设置</div></section><nav class="tv-mobile-tabbar">${['自选','图表','警报','研究','菜单'].map(label=>`<button><svg viewBox="0 0 24 24"></svg><span>${label}</span></button>`).join('')}</nav></body></html>`);
+ // The same rows must follow live palette changes without rebuilding the list.
+ const {normal,reversed,tracks}=await page.evaluate(()=>{
+  const list=document.createElement('section');
+  list.className='watchlist';
+  list.style.width='390px';
+  list.innerHTML='<div class="watchlist-labels"></div><div class="watch-row"><span class="watch-change positive">1.20%</span><span class="watch-change negative">-1.20%</span></div>';
+  document.body.append(list);
+  const [labels,row]=list.children;
+  const colors=(up,down)=>{
+   row.style.setProperty('--up',up);row.style.setProperty('--red',down);
+   return Array.from(row.children,el=>getComputedStyle(el).backgroundColor);
+  };
+  const normal=colors('#089981','#f23645'),reversed=colors('#f23645','#089981');
+  // Hidden desktop columns must not reserve space in the mobile header.
+  document.body.classList.add('watch-ext-on','watch-cap-on');
+  const tracks=[labels,row].map(el=>{
+   const style=getComputedStyle(el);
+   return [style.gridTemplateColumns,style.columnGap];
+  });
+  document.body.classList.remove('watch-ext-on','watch-cap-on');
+  list.remove();return {normal,reversed,tracks};
+ });
+ assert.notEqual(normal[0],normal[1],'distinct mobile change badges');
+ assert.deepEqual(reversed,[normal[1],normal[0]],'mobile badges respect reversed up/down colors');
+ assert.deepEqual(tracks[0],tracks[1],'mobile header and rows use the same visible columns');
  for(const device of devices){
   await page.setViewportSize({width:device.width,height:device.height});
   await page.evaluate(({device,insets,count})=>{
