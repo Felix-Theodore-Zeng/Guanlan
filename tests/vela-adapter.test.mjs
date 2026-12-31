@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { accountStorage } from '../prototype/account-storage.js';
+import { LANGUAGE_KEY } from '../prototype/i18n.js';
 import { MultiProviderFeed, DataControl, drawingTypes, createDrawing } from '@luxalgo/vela';
 import * as pluginSDK from '@luxalgo/vela/plugin';
 import { ChartSurface, createCalendarComparisonIndicator, createCalendarComparisonLayer } from '../prototype/vela-adapter.js';
@@ -77,16 +79,21 @@ function make(options = {}) {
   return { surface, bars, host };
 }
 
-test('adapter uses native workspace chrome, locale and the complete 109-tool registry', async () => {
-  const { surface } = make(); await surface.ready();
-  assert.equal(surface.workspace.options.locale, 'en'); assert.equal(surface.workspace.options.live, false);
-  assert.equal(surface.workspace.options.statusline, false);
-  assert.equal(surface.workspace.options.layout, false); assert.equal(surface.workspace.options.drawingToolbar, true);
-  assert.deepEqual(surface.workspace.options.topbar, { left: ['style', 'indicators'], right: ['undo-redo', 'panels'] });
-  assert.equal(surface.getToolCatalog().length, 109);
-  for (const type of ['arc', 'abcd', 'xabcd', 'fibcircles', 'fibarcs', 'fibspiral', 'threedrives', 'projection', 'anchoredvp', 'fixedrangetpo', 'anchoredtext', 'anchorednote', 'table', 'image', 'xpost', 'pricealert']) assert.ok(surface.getToolCatalog().some(tool => tool.type === type), type);
-  surface.destroy();
-});
+// A machine's default locale must not decide which explicit preference is tested.
+for (const [language, locale] of [['en', 'en'], ['zh-CN', 'zh-Hans']]) {
+  test(`adapter uses native workspace chrome, ${language} and the complete 109-tool registry`, async t => {
+    const get = accountStorage.getItem.bind(accountStorage);
+    t.mock.method(accountStorage, 'getItem', key => key === LANGUAGE_KEY ? language : get(key));
+    const { surface } = make(); await surface.ready();
+    assert.equal(surface.workspace.options.locale, locale); assert.equal(surface.workspace.options.live, false);
+    assert.equal(surface.workspace.options.statusline, false);
+    assert.equal(surface.workspace.options.layout, false); assert.equal(surface.workspace.options.drawingToolbar, true);
+    assert.deepEqual(surface.workspace.options.topbar, { left: ['style', 'indicators'], right: ['undo-redo', 'panels'] });
+    assert.equal(surface.getToolCatalog().length, 109);
+    for (const type of ['arc', 'abcd', 'xabcd', 'fibcircles', 'fibarcs', 'fibspiral', 'threedrives', 'projection', 'anchoredvp', 'fixedrangetpo', 'anchoredtext', 'anchorednote', 'table', 'image', 'xpost', 'pricealert']) assert.ok(surface.getToolCatalog().some(tool => tool.type === type), type);
+    surface.destroy();
+  });
+}
 
 test('live Vela provider routes symbols case-insensitively, uses milliseconds and respects windows', async () => {
   const comparison = Array.from({ length: 40 }, (_, index) => ({ time: 1700000000 + index * 3600, open: 200 + index, high: 202 + index, low: 199 + index, close: 201 + index, volume: 1000 }));
