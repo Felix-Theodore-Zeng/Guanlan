@@ -1,4 +1,6 @@
 let handlers={};
+export const canManageAccount=()=>!!handlers.manage;
+export const manageCurrentAccount=(action,input)=>handlers.manage(action,input);
 export function configureAccountActions(value){handlers=value;}
 export const bindAccountSave=(fn,flush)=>handlers.bindSave?.(fn,flush);
 export const lockAccount=()=>handlers.lock?.();

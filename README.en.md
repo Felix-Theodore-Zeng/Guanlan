@@ -4,7 +4,7 @@ A personal multi-market charting, technical analysis and AI research application
 
 [简体中文](README.md) · [User manual](docs/MANUAL.en.md) · [Releases](https://github.com/Felix-Theodore-Zeng/Guanlan/releases) · [Build and deploy](docs/BUILD.md) · [iOS SideStore guide (中文)](docs/IOS-SIDESTORE.zh-CN.md)
 
-1.1.0 adds automatic and manual Desktop, Pad and Phone layouts. Native apps combine hinge signals with WebView geometry. Book-style folds use Pad when open. Clamshells stay in Phone. This release also improves iPad drawing performance and mobile watchlists. See the [changelog](CHANGELOG.md), [package-to-source mapping](docs/RELEASE-SOURCES.md) and [validation notes](docs/VALIDATION.md).
+1.2.0 brings the deployed Web and Sync changes to the shared codebase, including history storage, caching, range research and chart annotations. Web and native apps support automatic and manual Desktop, Pad and Phone layouts. Book-style and tri-fold devices can show two charts when open. Clamshells stay in Phone mode. See the [changelog](CHANGELOG.md), [package sources](docs/RELEASE-SOURCES.md) and [validation notes](docs/VALIDATION.md).
 
 ## Features
 

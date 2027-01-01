@@ -29,6 +29,15 @@ try{
  for(let i=0;i<4;i++){
    await selectChart(i);await page.click('[data-watch-id="btc"]');await page.selectOption('#active-source','binance');
    await page.click(`[data-card-compare="${i}"]`);
+   // A remembered search result is not yet a watched instrument on a fresh profile.
+   for(const [idx,id] of (await page.evaluate(()=>review.comparisons)).entries()){
+     const option=page.locator('#compare-options input[value="'+id+'"]');
+     if(!(await option.count())){
+       await page.fill('#compare-search',['ETH','SOLUSDT','BNBUSDT'][idx]);
+       await page.locator('#compare-search-panel [data-search-asset="'+id+'"]').first().click();
+       await option.waitFor({state:'attached'});
+     }
+   }
    for(const id of await page.evaluate(()=>review.comparisons))await page.locator('#compare-options input').filter({visible:true}).evaluateAll((inputs,id)=>{const input=inputs.find(e=>e.value===id);if(!input)throw Error('missing comparison '+id);input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));},id);
    await page.click('#apply-comparison');
    if(process.env.GUANLAN_TEST_MA==='1'&&!await page.locator('#indicator-toggle').evaluate(button=>button.classList.contains('active')))await page.click('#indicator-toggle');

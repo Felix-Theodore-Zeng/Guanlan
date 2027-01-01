@@ -8,8 +8,11 @@ async function copy(dir,relative='') {for(const entry of await readdir(dir,{with
 await readFile(path.join(source,'mobile-entry.js'),'utf8');
 await copy(source);
 let html=await readFile(path.join(dest,'index.html'),'utf8');
-if(!html.includes('./account-bootstrap.js'))throw Error('Bootstrap entry not found');
-html=html.replace('./account-bootstrap.js','./mobile-entry.js');
+// The web update flow owns service workers. A native host initializes its
+// Capacitor bridges and device profile before loading the account UI.
+const entry=/<script type="module" src="\.\/(?:web-update|account-bootstrap)\.js"><\/script>/g;
+if(html.match(entry)?.length!==1)throw Error('Expected exactly one Web bootstrap module');
+html=html.replace(entry,'<script type="module" src="./mobile-entry.js"></script>');
 await writeFile(path.join(dest,'index.html'),html);
 // Small ESM bridge wrapper is public code; native plugin implementation remains in the host.
 const core=await readFile(path.join(mobile,'node_modules/@capacitor/core/dist/index.js'),'utf8');

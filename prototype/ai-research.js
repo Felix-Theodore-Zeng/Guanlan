@@ -1,3 +1,4 @@
+import {anchorEvent} from './news-annotations.js';
 import {installLocalization} from './locale-dom.js';
 import {uiLanguage,translateText} from './i18n.js';
 import {createRequestScope} from './request-scope.js';
@@ -21,11 +22,54 @@ export function mountAIResearch(container,{getContext=()=>null,onSettings,onSave
     try{
       const context=selectionContext??await getContext({signal:pollController.signal});pollController.signal.throwIfAborted();if(disposed)return;
       const {job}=await aiRequest('/jobs',{method:'POST',body:{provider,model,prompt:question,context:{...context,language:uiLanguage()}}});if(disposed||pollController.signal.aborted){await aiRequest(`/jobs/${job.id}`,{method:'DELETE'});pollController.signal.throwIfAborted();return;}jobId=job.id;status(`${AI_PROVIDER_NAMES[provider]} 正在研究…`);
-      const final=await waitAIJob(job.id,{signal:pollController.signal,onUpdate:job=>{if(job.progress)status(job.progress);}});if(disposed)return;if(final.state!=='completed')throw Error(final.error?.message||'研究未完成。');
-      const result=final.result;const snapshots=context?.snapshots||{};const sources=Array.isArray(context?.sources)?context.sources:Object.entries(snapshots).map(([asset,snapshot])=>({asset,label:snapshot?.source?.name||asset,symbol:snapshot?.source?.symbol,timeframe:snapshot?.timeframe||context?.timeframe,asOf:snapshot?.asOf,delay:snapshot?.delay?.label}));
-      lastResult={body:result.text,question,provider:result.provider,model:result.model,sources,generatedAt:result.generatedAt,kind:'ai-generated',selection:context?.selection||null,drawingId:context?.drawingId||null,scope:context?.drawingScope||null,news:result.news||null,events:(result.events||[]).map(event=>{const bars=context?.observations?.[0]?.bars||[],bar=bars.findLast(b=>b.time<=event.time)||bars[0];return {...event,price:bar?.close};})};$('[data-answer]').textContent=result.text;$('[data-meta]').textContent=`AI 生成 · ${AI_PROVIDER_NAMES[result.provider]} · ${result.model} · ${new Date(result.generatedAt).toLocaleString(uiLanguage())}`;$('[data-meta]').hidden=false;$('[data-save]').disabled=!onSave;status('AI 研究完成。','ok');await onResult?.(lastResult);if(disposed)return;renderEvents(lastResult);if(context?.kind==='chart-range')status(`AI 区间分析完成，${lastResult.events.length} 条消息标记已保存。`,'ok');
-    }catch(error){if(!disposed)status(error.name==='AbortError'?'研究已取消。':error.message,error.name==='AbortError'?'':'error');}
-    finally{jobId=null;busy=false;if(!disposed){controls();$('[data-cancel]').hidden=true;if(pendingRefresh){pendingRefresh=false;void refresh().catch(error=>status(error.message,'error'));}}}
+      const snapshots=context?.snapshots||{};
+      const sources=Array.isArray(context?.sources)?context.sources:Object.entries(snapshots).map(([asset,snapshot])=>({asset,label:snapshot?.source?.name||asset,symbol:snapshot?.source?.symbol,timeframe:snapshot?.timeframe||context?.timeframe,asOf:snapshot?.asOf,delay:snapshot?.delay?.label}));
+      let revision=0;
+      const present=async(result,partial)=>{
+        if(disposed)return;
+        lastResult={body:result.text,question,provider:result.provider,model:result.model,sources,
+          generatedAt:result.generatedAt,kind:'ai-generated',selection:context?.selection||null,
+          drawingId:context?.drawingId||null,scope:context?.drawingScope||null,news:result.news||null,
+          agent:result.agent||null,events:(result.events||[]).map(event=>anchorEvent(event,context))};
+        $('[data-answer]').textContent=result.text;
+        $('[data-meta]').textContent=(partial?'阶段结果':'AI 生成')+' · '+AI_PROVIDER_NAMES[result.provider]+' · '+result.model+' · '+new Date(result.generatedAt).toLocaleString(uiLanguage());
+        $('[data-meta]').hidden=false;
+        $('[data-save]').disabled=partial||!onSave;
+        renderEvents(lastResult);
+        // Serialize drawing writes across polls. Ignore unchanged revisions.
+        await onResult?.(lastResult);
+      };
+      const final=await waitAIJob(job.id,{signal:pollController.signal,onUpdate:async update=>{
+        if(disposed)return;
+        if(update.progress)status(update.progress);
+        if(update.partial&&update.revision>revision){
+          revision=update.revision;
+          await present(update.partial,true);
+        }
+      }});
+      if(disposed)return;
+      if(final.state!=='completed'){
+        if(lastResult){
+          const explanation=final.error?.message||'研究中止';
+          lastResult={...lastResult,agent:{...lastResult.agent,stopReason:final.state},
+            body:explanation+'，已保留 '+lastResult.events.length+' 条核验标注。\n'+lastResult.body.replace('调查进行中，以下为已核验的阶段结果。','')};
+          $('[data-answer]').textContent=lastResult.body;
+          await onResult?.(lastResult);
+        }
+        throw Error((final.error?.message||'研究未完成。')+(lastResult?'，保留已标注的 '+lastResult.events.length+' 条事件。':''));
+      }
+      await present(final.result,false);
+      if(disposed)return;
+      status('AI 研究完成。','ok');
+      if(context?.kind==='chart-range'){
+        const info=lastResult.agent,limit=info?.stopReason==='step-limit';
+        status((limit?'已达最大执行步数。':'')+(info?'已调查 '+info.completed+'/'+info.total+' 段 · '+info.steps+' 步。':'')+
+          (lastResult.events.length?'已标注 '+lastResult.events.length+' 个事件，点击图中标签查看证据。':'没有可核实的区间事件，请查看来源和未解释波动。'),'ok');
+      }
+    }catch(error){
+      if(jobId&&!disposed&&!pollController?.signal.aborted)void aiRequest('/jobs/'+jobId,{method:'DELETE'}).catch(()=>{});
+      if(!disposed)status(error.name==='AbortError'?'研究已取消。':error.message,error.name==='AbortError'?'':'error');}
+    finally{jobId=null;busy=false;if(!disposed){$('[data-cancel]').disabled=false;controls();$('[data-cancel]').hidden=true;if(pendingRefresh){pendingRefresh=false;void refresh().catch(error=>status(error.message,'error'));}}}
   }
   function prepareSelection(context){
     if(busy)throw Error('已有 AI 任务正在运行，请完成或取消后再选择');
@@ -36,11 +80,17 @@ export function mountAIResearch(container,{getContext=()=>null,onSettings,onSave
   }
   function renderEvents(result){
     const target=$('[data-events]');target.replaceChildren();
-    for(const event of result.events||[]){const button=document.createElement('button');button.type='button';button.textContent=`${new Date(event.time*1000).toLocaleDateString('zh-CN')} · ${event.title}`;button.style.cssText='display:block;text-align:left;width:100%;margin:6px 0';button.addEventListener('click',()=>onEvent?.(event,result));target.append(button);}
+    for(const event of result.events||[]){const button=document.createElement('button');button.type='button';button.textContent=(event.precision==='date'?new Date(event.time*1000).toISOString().slice(0,10):new Date(event.time*1000).toLocaleDateString('zh-CN'))+' · '+event.title+'　'+event.sources.length+' 个来源';button.style.borderLeft='3px solid '+(event.sentiment>0?'#10b7d5':event.sentiment<0?'#ef912e':'#9e94d9');button.style.cssText+=';display:block;text-align:left;width:100%;margin:6px 0';button.addEventListener('click',()=>onEvent?.(event,result));target.append(button);}
   }
   $('[data-clear-range]').addEventListener('click',()=>{if(busy)return;selectionContext=null;storedReadOnly=false;$('[data-range-context]').hidden=true;controls();status('下次研究使用当前图表。');});
   $('[data-run]').addEventListener('click',run);
-  $('[data-cancel]').addEventListener('click',async()=>{const id=jobId;pollController?.abort();try{if(id)await aiRequest(`/jobs/${id}`,{method:'DELETE'});status('研究已取消。');}catch(error){status(error.message,'error');}});
+  $('[data-cancel]').addEventListener('click',async()=>{
+    const id=jobId;
+    if(!id){pollController?.abort();status('研究已取消。');return;}
+    $('[data-cancel]').disabled=true;status('正在停止研究…');
+    try{await aiRequest('/jobs/'+id,{method:'DELETE'});}
+    catch(error){if(!disposed&&jobId===id){status(error.message,'error');$('[data-cancel]').disabled=false;}}
+  });
   $('[data-save]').addEventListener('click',async()=>{if(!lastResult||!onSave||savingResult===lastResult||savedResult===lastResult)return;const result=lastResult;savingResult=result;$('[data-save]').disabled=true;try{await onSave(result);savedResult=result;if(lastResult===result)status('已保存到研究笔记。','ok');}catch(error){if(lastResult===result)status(error.message,'error');}finally{if(savingResult===result)savingResult=null;if(!disposed&&lastResult===result)$('[data-save]').disabled=savedResult===result;}});
   async function refresh(){if(busy){pendingRefresh=true;return;}const result=await request('/settings');if(disposed)return;settings=result.settings;$('[data-provider]').value=settings.provider;await loadModels();}
   controls();

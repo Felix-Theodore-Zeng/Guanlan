@@ -1,4 +1,5 @@
-import {normalizeAdjustment,validBasisDate,toActualPrice,priceBasisCurrent} from './prototype/price-basis.js';
+import {normalizeAdjustment,validBasisDate,toActualPrice} from './prototype/price-basis.js';
+import {createBarCache} from './market-data/bar-cache.mjs';
 import {applyCorporateActions,isShareInstrument} from './market-data/corporate-actions.mjs';
 import {normalizeTimeframe,sourceTimeframes,unsupportedTimeframeMessage} from './prototype/timeframes.js';
 import {handleLogoRequest,fetchBatchQuotes} from './market-data/live-extras.mjs';
@@ -20,17 +21,11 @@ import { symbolSearch } from './market-data/search.mjs';
 export { customSources, handleDataSourceRequest } from './market-data/custom-sources.mjs';
 export { setTradingViewSessionProvider } from './market-data/tradingview.mjs';
 export { catalog } from './market-data/catalog.mjs';
-const cache=new Map(),pending=new Map();
 let cacheGeneration=0,globalRefreshGetter=()=>30,activeCapturedStore=null;
+const cache=createBarCache({refreshSeconds:()=>globalRefreshGetter()}),pending=new Map();
+export function marketCacheStats(){return cache.stats();}
 export function setGlobalRefreshGetter(fn){if(typeof fn==='function')globalRefreshGetter=fn;}
 export function setCapturedMarketStore(store){activeCapturedStore=store||null;}
-function serverCacheTtlMs(sourceId,to){
-  const g=Number(globalRefreshGetter());
-  const base=sourceId==='yahoo'?60000:sourceId==='eastmoney'?(to===undefined?30000:300000):1000;
-  if(!Number.isFinite(g)||g===30||g<=0)return base;
-  const scaled=Math.max(500,Math.floor(g*800));
-  return ['eastmoney','yahoo'].includes(sourceId)?base:Math.min(base,scaled);
-}
 const names={tradingview:'TradingView',binance:'Binance',coinbase:'Coinbase Exchange',alpaca:'Alpaca IEX',yahoo:'Yahoo Finance',eastmoney:'Eastmoney 东方财富'};
 const providers={tradingview:fetchTradingView,binance:fetchBinance,coinbase:fetchCoinbase,alpaca:fetchAlpaca,yahoo:fetchYahoo,eastmoney:fetchEastmoney};
 let active=0;const queue=[];
@@ -72,8 +67,9 @@ export async function fetchMarketBars({asset,timeframe='1h',limit=160,source='au
   if(!choices.length)throw new MarketError('SOURCE_UNSUPPORTED','该数据源没有此精确标的，请选择其他来源',400);
   if(choices[0].proxy&&allowProxy!==true)throw new MarketError('PROXY_CONFIRMATION_REQUIRED',`${choices[0].proxyLabel}；仅在明确接受代理品种后使用`,409);
   const generation=cacheGeneration;
-  const key=JSON.stringify([generation,asset,timeframe,limit,source,allowProxy,from,to,adjustment,adjustmentBaseDate]);const previous=cache.get(key);
-  if(!force&&previous&&priceBasisCurrent(previous.value.source.priceBasis)&&Date.now()-previous.savedAt<serverCacheTtlMs(previous.value.source.id,to))return structuredClone(previous.value);
+  const key=JSON.stringify([generation,asset,timeframe,limit,source,allowProxy,from,to,adjustment,adjustmentBaseDate]);
+  const previous=force?undefined:cache.get(key);
+  if(previous)return previous;
   if(pending.has(key))return structuredClone(await pending.get(key));
   const work=bounded(async()=>{
     const attempts=[];
@@ -101,8 +97,12 @@ export async function fetchMarketBars({asset,timeframe='1h',limit=160,source='au
         // Their original callers still receive the source actually used, but a
         // late response cannot become the new account's cached response.
         reportSourceHealth(mapping.id);
-        try{activeCapturedStore?.recordBars?.(value);}catch{}
-        if(generation===cacheGeneration){cache.set(key,{savedAt:Date.now(),value});if(cache.size>256)cache.delete(cache.keys().next().value);}return value;
+        const publicSpot=!mapping.custom && !mapping.proxy && mapping.id==='binance' &&
+          raw.access==='public' && value.source.symbol===mapping.symbol && value.source.priceBasis?.verified===true;
+        try{activeCapturedStore?.recordBars?.(value,publicSpot);}
+        catch{console.error('账户行情采集写入失败');}
+        if(generation===cacheGeneration)cache.set(key,value,to!==undefined);
+        return value;
       }catch(error){reportSourceHealth(mapping.id,error);attempts.push({source:mapping.id,symbol:mapping.symbol,code:error.code||'SOURCE_ERROR',message:error.message});}
     }
     const error=new MarketError('ALL_SOURCES_FAILED',`所选真实行情源未返回可用数据${attempts.at(-1)?.message?'：'+attempts.at(-1).message:''}`);error.attempts=attempts;throw error;

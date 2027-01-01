@@ -3,9 +3,12 @@ import {readFile,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createAccountManager} from './account-manager.mjs';
+import {selectServerKdf} from './server-kdf.mjs';
+import {startPublicRefresh} from './market-data/public-bars.mjs';
 import {parseStartupCliOptions} from './refresh-config.mjs';
 const root=process.env.GUANLAN_STATIC_DIR||path.join(path.dirname(fileURLToPath(import.meta.url)),'prototype');
-const accounts=await createAccountManager(),origin=process.env.GUANLAN_WEB_ORIGIN;
+const accounts=await createAccountManager({derive:await selectServerKdf()}),origin=process.env.GUANLAN_WEB_ORIGIN;
+if(!process.parentPort)startPublicRefresh(path.resolve(process.env.GUANLAN_DATA_DIR||'data'));
 if(origin){const u=new URL(origin);if(u.origin!==origin||u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))throw Error('远程账户服务须使用 HTTPS');}
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 const send=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));};
@@ -20,18 +23,33 @@ const server=http.createServer(async(req,res)=>{
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&(!sameOrigin||! /^application\/json(?:;|$)/i.test(req.headers['content-type']||'')))return send(res,403,{ok:false,error:{message:'仅接受本站 JSON 请求'}});
     const token=String(req.headers['x-guanlan-session']||''),session=accounts.session(token);
     if(route==='/api/market/logo'&&req.method==='GET'){const {handleLogoRequest}=await import('./market-data/live-extras.mjs');await handleLogoRequest(res,url.searchParams.get('symbol'));return;}
-    if(route==='/api/accounts/status'&&req.method==='GET')return send(res,200,{ok:true,configured:(await accounts.list()).length>0,authenticated:!!session,username:session?.username,local:!origin,idleTimeout:session?.timeout??900000});
-    if(['/api/accounts/register','/api/accounts/login','/api/accounts/recover','/api/accounts/unlock'].includes(route)&&req.method==='POST'){
+    if(route==='/api/accounts/status'&&req.method==='GET')return send(res,200,{ok:true,configured:(await accounts.list()).length>0,setupProtected:await accounts.needsSetup(),authenticated:!!session,username:session?.username,local:!origin,idleTimeout:session?.timeout??900000});
+    const sensitive=['/api/accounts/change-password','/api/accounts/delete','/api/accounts/add'].includes(route);
+    if(sensitive&&!session)return send(res,401,{ok:false,error:{message:'请先登录当前账户'}});
+    if((sensitive||['/api/accounts/setup','/api/accounts/register','/api/accounts/login','/api/accounts/recover','/api/accounts/unlock'].includes(route))&&req.method==='POST'){
       const ip=req.socket.remoteAddress,time=Date.now();for(const [k,r]of rates)if(time-r.start>600000)rates.delete(k);const rate=rates.get(ip)||{start:time,count:0};
       if(rate.count>=10||activeLogins>=2)return send(res,429,{ok:false,error:{message:'尝试次数过多，请稍后重试'}});
       rates.set(ip,rate);rate.count++;activeLogins++;
-      try{const input=await body(req);let result;
-        if(route.endsWith('/register')){if(origin&&(await accounts.list()).length&&!session)throw Error('请先登录已有账户，再添加新用户');result=await accounts.register(input.username,input.password);}
+      const attempt=new AbortController();
+      let result;
+      res.once('close',()=>{
+        if(res.writableFinished)return;
+        attempt.abort();
+        if(result?.token)void accounts.lock(result.token);
+      });
+      try{const input=await body(req);
+        attempt.signal.throwIfAborted();
+        if(route.endsWith('/change-password'))result=await accounts.changePassword(token,input);
+        else if(route.endsWith('/delete'))result=await accounts.deleteAccount(token,input);
+        else if(['/api/accounts/register','/api/accounts/add','/api/accounts/setup'].includes(route)){
+          result=await accounts.register(input.username,input.password,{token,remote:!!origin,bootstrap:route.endsWith('/setup'),setupCode:input.setupCode});
+        }
         else if(route.endsWith('/recover'))result=await accounts.recover(input.username,input.recoveryKey,input.descriptor);
         else if(route.endsWith('/unlock'))result=await accounts.unlock(input.username,input.master);
-        else result=await accounts.login(input.username,input.password);
+        else result=await accounts.login(input.username,input.password,attempt.signal);
+        if(attempt.signal.aborted){if(result?.token)await accounts.lock(result.token);return;}
         rates.delete(ip);return send(res,200,result);
-      }catch(e){return send(res,400,{ok:false,error:{message:e.message}});}finally{activeLogins--;}
+      }catch(e){if(!res.destroyed)return send(res,400,{ok:false,error:{message:e.message}});}finally{activeLogins--;}
     }
     if(route==='/api/accounts/lock'&&req.method==='POST'){await accounts.lock(token);return send(res,200,{ok:true});}
     if(route==='/api/accounts/activity'&&req.method==='POST'){try{const ok=accounts.touch(token,await body(req));return send(res,ok?200:401,{ok});}catch(error){return send(res,400,{ok:false,error:{message:error.message}});}}

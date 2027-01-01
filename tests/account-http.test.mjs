@@ -12,8 +12,14 @@ import os from 'node:os';
 const password='account-http-private-test-password';
 async function start(t,existing){const directory=existing||await mkdtemp(path.join(os.tmpdir(),'guanlan-account-http-')),child=spawn(process.execPath,[path.resolve('server.mjs')],{env:{...process.env,GUANLAN_DATA_DIR:directory,GUANLAN_AI_CONFIG:path.join(directory,'ai.json'),GUANLAN_TV_DIR:path.join(directory,'tv'),SYNC_DATA_DIR:path.join(directory,'sync'),GUANLAN_WEB_ORIGIN:'',GUANLAN_DESKTOP_TOKEN:'',GUANLAN_SYNC_WEBDAV_URL:'',GUANLAN_SYNC_S3_BUCKET:'',PORT:'0'},stdio:['ignore','pipe','pipe']});let stderr='';child.stderr.on('data',data=>stderr+=data);
  const url=await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(Error('server timeout '+stderr)),10000);child.stdout.on('data',data=>{output+=data;const m=output.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('exit',code=>{clearTimeout(timer);reject(Error('server exit '+code+' '+stderr));});});
- t.after(async()=>{if(child.exitCode===null){child.kill();await once(child,'exit');}await rm(directory,{recursive:true,force:true});});
- return {url,directory,async stop(){if(child.exitCode===null){child.kill();await once(child,'exit');}},async call(route,body,token){const r=await fetch(url+route,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Guanlan-Session':token}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,...await r.json()};}};
+ // A killed child can have a signalCode and no exitCode. Wait for its exit only once.
+ const exited = once(child,'exit');
+ async function stop(){
+   if(child.exitCode===null && child.signalCode===null)child.kill();
+   await exited;
+ }
+ t.after(async()=>{await stop();if(!existing)await rm(directory,{recursive:true,force:true});});
+ return {url,directory,stop,async call(route,body,token){const r=await fetch(url+route,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{'X-Guanlan-Session':token}:{})},...(body?{body:JSON.stringify(body)}:{})});return {status:r.status,...await r.json()};}};
 }
 async function webdav(t){const objects=new Map(),server=http.createServer(async(req,res)=>{const name=new URL(req.url,'http://dav').pathname,current=objects.get(name);const reply=(status,body,headers={})=>{res.writeHead(status,headers);res.end(body);};if(req.method==='GET'){if(!current)return reply(404);if(req.headers['if-none-match']===current.etag)return reply(304,undefined,{ETag:current.etag});return reply(200,current.body,{ETag:current.etag});}if(req.method==='DELETE'){objects.delete(name);return reply(204);}if(req.method==='PUT'){let body='';for await(const c of req)body+=c;const latest=objects.get(name);if(req.headers['if-none-match']==='*'&&latest||req.headers['if-match']&&req.headers['if-match']!==latest?.etag)return reply(412);const etag='"'+createHash('sha256').update(body).digest('hex')+'"';objects.set(name,{body,etag});return reply(201,undefined,{ETag:etag});}reply(405);});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));return {url:`http://127.0.0.1:${server.address().port}/workspace.json`,objects};}
 const note=(text,baseRev=0)=>({id:'note:private-note',kind:'note',scope:'notes',deleted:false,value:{id:'private-note',title:text,body:text},baseRev,opId:crypto.randomUUID()});
@@ -49,10 +55,14 @@ test('encrypted account files survive full process restart without a persisted s
  const status=await a.call('/api/sync/status',null,owner.token);
  await a.call('/api/sync/exchange',{version:1,serverId:status.serverId,deviceId:'restart-writer',cursor:0,operations:[note('PERSIST-THROUGH-PROCESS-RESTART')]},owner.token);
  await a.stop();const restarted=await start(t,a.directory);
+ // Release the second process' database handles before the first teardown
+ // removes the shared fixture on Windows (after hooks run in registration order).
+ try {
  assert.equal((await restarted.call('/api/sync/status',null,owner.token)).status,401);
  const login=await restarted.call('/api/accounts/login',{username:'restart-owner',password});assert.equal(login.ok,true);
  const restored=await restarted.call('/api/sync/exchange',{version:1,serverId:status.serverId,deviceId:'restart-reader',cursor:0,operations:[]},login.token);
  assert(restored.changes.some(x=>x.value.body==='PERSIST-THROUGH-PROCESS-RESTART'));
+ } finally {await restarted.stop();}
 });
 
 test('account HTTP boundary enforces Host, JSON, origin, session separation and login rate limits',async t=>{

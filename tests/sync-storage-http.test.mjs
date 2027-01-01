@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,7 +72,7 @@ for(const [backend,workspace] of Object.entries(backends)){
       const directory=await mkdtemp(path.join(os.tmpdir(),'guanlan-http-sync-'));
       const cloudWorkspace=workspace(endpoint);
       const service=await createSyncService({directory,cloudWorkspace});
-      t.after(async()=>{service.close();await rm(directory,{recursive:true,force:true});});
+      t.after(async()=>{await service.close();await rm(directory,{recursive:true,force:true});});
       const base=await listen(t,(req,res)=>void service.handle(req,res,new URL(req.url,'http://localhost')));
       const {token}=JSON.parse(await readFile(path.join(directory,'access.json'),'utf8'));
       return async(method,input)=>{
@@ -141,9 +143,8 @@ test('WebDAV rejects URLs that could expose credentials over remote HTTP',()=>{
 test('local storage settings test and switch without exposing saved credentials',async t=>{
   const backingURL=await storageFixture(t);
   const directory=await mkdtemp(path.join(os.tmpdir(),'guanlan-settings-'));
-  t.after(()=>rm(directory,{recursive:true,force:true}));
   let service=await createSyncService({directory,allowLocalPairing:true,enableStorageSettings:true});
-  t.after(()=>service.close());
+  t.after(async()=>{await service.close();await rm(directory,{recursive:true,force:true});});
   const base=await listen(t,(req,res)=>void service.handle(req,res,new URL(req.url,'http://localhost')));
   const config={kind:'webdav',url:`${backingURL}/dav/settings-workspace.json`,username:'test-user',password:'test-secret'};
   function call(body,origin=base){
@@ -159,12 +160,23 @@ test('local storage settings test and switch without exposing saved credentials'
   const checked=await call({action:'test',config});
   assert.equal(checked.status,200);
   assert.equal((await fetch(config.url)).status,404);
+  // Windows stat reports a synthesized mode. Check the actual creation request there.
+  const writes=process.platform==='win32'?t.mock.method(fs,'writeFile'):null;
+  if(writes){
+    syncBuiltinESMExports();
+    t.after(()=>{writes.mock.restore();syncBuiltinESMExports();});
+  }
   const saved=await call({action:'save',config});
   assert.equal(saved.status,200);
   assert.equal((await fetch(config.url)).status,200);
   const configPath=path.join(directory,'cloud-storage.json');
-  assert.equal((await stat(configPath)).mode&0o777,0o600);
-  service.close();
+  if(writes){
+    const call=writes.mock.calls.find(({arguments:[file]})=>String(file).includes('cloud-storage.json'));
+    assert.ok(call,'storage settings written to a private temporary file');
+    assert.equal(call.arguments[2].mode,0o600);
+    assert.equal(call.arguments[2].flag,'wx');
+  }else assert.equal((await stat(configPath)).mode&0o777,0o600);
+  await service.close();
   service=await createSyncService({directory,allowLocalPairing:true,enableStorageSettings:true});
   const next=await (await call()).json();
   assert.deepEqual(next.config,{kind:'webdav',url:config.url});

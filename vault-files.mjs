@@ -15,3 +15,48 @@ export const unlink=fs.unlink;
 export function readFileSync(file,encoding){const c=accountContext();if(!c||!relative(file,c))return sync.readFileSync(file,encoding);const body=decryptFile(c,file,sync.readFileSync(file));return encoding?body.toString(encoding):body;}
 export function writeFileSync(file,body,encoding){const c=accountContext();if(c&&relative(file,c))body=encryptFile(c,file,Buffer.isBuffer(body)?body:Buffer.from(body,encoding));sync.writeFileSync(file,body,{mode:0o600});}
 export function renameSync(from,to){const c=accountContext();if(c&&relative(from,c)&&relative(to,c))sync.writeFileSync(from,encryptFile(c,to,readFileSync(from)),{mode:0o600});sync.renameSync(from,to);}
+
+// Bind the ciphertext to its final name before staging it. No plaintext file,
+// second read or re-encryption is needed for a same-directory replacement.
+function commitVaultSync(file, write) {
+  const context = accountContext();
+  if (!context || !relative(file, context)) throw Error('账户存储路径无效');
+  const temporary = file + '.' + randomBytes(16).toString('hex') + '.tmp';
+  const fd = sync.openSync(temporary, 'wx', 0o600);
+  try {
+    try {
+      write(context, fd);
+      sync.fsyncSync(fd);
+    } finally {
+      sync.closeSync(fd);
+    }
+    sync.renameSync(temporary, file);
+  } catch (error) {
+    try { sync.unlinkSync(temporary); } catch {}
+    throw error;
+  }
+}
+
+export function replaceVaultSync(file, body) {
+  commitVaultSync(file, (context, fd) => {
+    sync.writeFileSync(fd, encryptFile(context, file, body), 'utf8');
+  });
+}
+
+// A single v1 envelope and GCM operation span the entire snapshot. Node's
+// base64 encoder carries incomplete triples across update() calls. Emit the
+// tag last so the ciphertext never has to be buffered or rewritten.
+export function replaceVaultChunksSync(file, chunks) {
+  commitVaultSync(file, (context, fd) => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', context.dataKey, iv);
+    cipher.setAAD(aad(context, file));
+    const write = text => {
+      if (text.length) sync.writeFileSync(fd, text, 'utf8');
+    };
+    write(`{"format":"guanlan-file-v1","iv":"${iv.toString('base64')}","ciphertext":"`);
+    for (const chunk of chunks) write(cipher.update(chunk, undefined, 'base64'));
+    write(cipher.final('base64'));
+    write(`","tag":"${cipher.getAuthTag().toString('base64')}"}`);
+  });
+}

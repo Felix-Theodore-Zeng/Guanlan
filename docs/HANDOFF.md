@@ -1,6 +1,6 @@
-# Guanlan 1.1.0 开发交接
+# Guanlan 1.2.0 开发交接
 
-正式仓库：`Felix-Theodore-Zeng/Guanlan`。根包和 mobile 包版本均为 1.1.0。当前项目许可见 [MIT + No Capture（MITNC-1.1）](../LICENSE)，既有 MIT 授权及第三方声明见 [许可声明](../THIRD_PARTY_NOTICES.md)。此文描述当前结构及后续维护约束，不包含个人账户、密钥、机器地址或开发历史资料。
+正式仓库：`Felix-Theodore-Zeng/Guanlan`。根包和 mobile 包版本均为 1.2.0。当前项目许可见 [MIT + No Capture（MITNC-1.1）](../LICENSE)，既有 MIT 授权及第三方声明见 [许可声明](../THIRD_PARTY_NOTICES.md)。此文描述当前结构及后续维护约束，不包含个人账户、密钥、机器地址或开发历史资料。
 
 ## 产品边界
 

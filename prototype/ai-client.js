@@ -5,7 +5,7 @@ export async function aiRequest(path,{method='GET',body,signal}={}){
   if(!response.ok||!result.ok)throw Error(result.error?.message||`AI 请求失败 (${response.status})`);return result;
 }
 export async function waitAIJob(id,{signal,onUpdate}={}){
-  while(true){signal?.throwIfAborted();const {job}=await aiRequest(`/jobs/${encodeURIComponent(id)}`,{signal});onUpdate?.(job);if(job.state!=='running')return job;
+  while(true){signal?.throwIfAborted();const {job}=await aiRequest(`/jobs/${encodeURIComponent(id)}`,{signal});await onUpdate?.(job);if(job.state!=='running')return job;
     await new Promise((resolve,reject)=>{const done=()=>{signal?.removeEventListener('abort',abort);resolve();};const timer=setTimeout(done,650);const abort=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);reject(signal.reason||new DOMException('Aborted','AbortError'));};signal?.addEventListener('abort',abort,{once:true});});
   }
 }

@@ -3,7 +3,7 @@ import {vaultSession} from './vault-session.js';
 import {seal,open,b64,vaultContext} from './account-crypto.js';
 const request=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
 export async function openLocalStore(name='guanlan-personal-1.0',factory=globalThis.indexedDB){
-  const session=vaultSession();if(session)name=`${name}-${session.descriptor.id}`;
+  const session=vaultSession();if(session)name=`${name}-${session.descriptor.id}${session.descriptor.vaultId?'-'+session.descriptor.vaultId:''}`;
   const native=nativeStore(name,['entities','outbox','conflicts','meta','market']);
   const raw=native?await native:await openIndexedStore(name,factory);
   return session?encryptedStore(raw,session):raw;

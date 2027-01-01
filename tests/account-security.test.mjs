@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
+import {createHash,randomUUID} from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import {createAccountManager} from '../account-manager.mjs';
+import {unlockAccount,b64} from '../prototype/account-crypto.js';
+async function setup(t){
+ const root=await mkdtemp(path.join(os.tmpdir(),'account-admin-'));
+ const code=randomUUID(),password=randomUUID();
+ await writeFile(path.join(root,'first-user.sha256'),createHash('sha256').update(code).digest('hex'));
+ const app=await createAccountManager({directory:root,startWorker:false});
+ t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});
+ return {root,app,password,code};
+}
+test('protected bootstrap allows only one owner, no open preemption, later enrollment requires session',async t=>{
+ const {app,password,code}=await setup(t);
+ await assert.rejects(app.register('guest',password));
+ await assert.rejects(app.register('guest',password,{bootstrap:true,setupCode:'wrong'}));
+ const results=await Promise.allSettled(['owner','other'].map(name=>app.register(name,password,{bootstrap:true,setupCode:code})));
+ assert.equal(results.filter(x=>x.status==='fulfilled').length,1);
+ await assert.rejects(app.register('guest',password,{bootstrap:true,setupCode:code}));
+ await app.register('guest',password,{token:results[0].value.token});
+ assert.equal((await app.list()).length,2);
+});
+test('changing credentials preserves the vault, rejects old password, old recovery, old master and stale sessions',async t=>{
+ const {app,password,code}=await setup(t);
+ const first=await app.register('owner',password,{bootstrap:true,setupCode:code});
+ const second=await app.login('owner',password),next=randomUUID();
+ const unlocked=await unlockAccount(first.descriptor,password);
+ await assert.rejects(app.changePassword(first.token,{currentPassword:randomUUID(),newPassword:next}));
+ await assert.rejects(app.changePassword(first.token,{currentPassword:password,newPassword:'short'}));
+ assert.ok(app.session(second.token));
+ const fresh=await app.changePassword(first.token,{currentPassword:password,newPassword:next});
+ assert.equal(app.session(second.token),null);assert.equal(app.session(first.token),null);
+ const again=await unlockAccount(fresh.descriptor,next);
+ assert.deepEqual(again.dataKey,unlocked.dataKey);
+ await assert.rejects(app.login('owner',password));await assert.rejects(app.unlock('owner',b64(unlocked.master)));
+ await assert.rejects(app.recover('owner',first.recoveryKey,first.descriptor));
+ assert.ok((await app.recover('owner',fresh.recoveryKey,fresh.descriptor)).token);
+ assert.ok((await app.login('owner',next)).token);
+});
+test('deletion requires current credentials, removes only self, last deletion rotates the bootstrap code',async t=>{
+ const {root,app,password,code}=await setup(t);
+ const a=await app.register('owner',password,{bootstrap:true,setupCode:code});
+ const b=await app.register('other',password,{token:a.token});
+ await writeFile(path.join(root,'public-bars-v4.sqlite'),'public');
+ await assert.rejects(app.deleteAccount(a.token,{currentPassword:password,confirmUsername:'other'}));
+ await assert.rejects(app.deleteAccount(a.token,{currentPassword:randomUUID(),confirmUsername:'owner'}));
+ const gone=await app.deleteAccount(a.token,{currentPassword:password,confirmUsername:'owner'});
+ assert.equal(gone.setupCode,undefined);
+ await assert.rejects(readFile(path.join(root,'accounts',a.descriptor.id,'account.json')));
+ assert.ok(app.session(b.token));assert.equal((await app.list()).length,1);
+ const last=await app.deleteAccount(b.token,{currentPassword:password,confirmUsername:'other'});
+ assert.equal((await app.list()).length,0);assert.ok(last.setupCode);
+ await assert.rejects(app.register('owner',password,{bootstrap:true,setupCode:code}));
+ const fresh=await app.register('owner',randomUUID(),{bootstrap:true,setupCode:last.setupCode});
+ assert.notEqual(fresh.descriptor.vaultId,a.descriptor.vaultId);
+ assert.equal(await readFile(path.join(root,'public-bars-v4.sqlite'),'utf8'),'public');
+});

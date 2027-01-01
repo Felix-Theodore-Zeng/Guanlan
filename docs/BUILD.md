@@ -1,8 +1,8 @@
 # Build and deploy / 构建与部署
 
-This repository is the Guanlan 1.1.0 source baseline. Release bundles contain code and public assets only. User accounts and provider credentials are created after installation.
+This repository is the Guanlan 1.2.0 source baseline. Release bundles contain code and public assets only. User accounts and provider credentials are created after installation.
 
-Use the same 1.1.0 tree for the web server, the two desktop packages and both mobile builds. See [release sources](RELEASE-SOURCES.md) for earlier versions.
+Use the same 1.2.0 tree for the web server, the two desktop packages and both mobile builds. See [release sources](RELEASE-SOURCES.md) for earlier versions.
 
 ## Requirements
 
@@ -83,7 +83,7 @@ The shared UI and local market/AI engines are bundled into native Capacitor appl
 
 Outputs:
 
-- `mobile/build/Guanlan-1.1.0-ios-unsigned.ipa`
+- `mobile/build/Guanlan-1.2.0-ios-unsigned.ipa`
 - `mobile/build/ios-simulator/Build/Products/Debug-iphonesimulator/App.app`
 
 Open `mobile/ios/App/App.xcodeproj` for signed builds. Select your team and provisioning, build/archive for a physical device, and export with Xcode. The repository does not contain an Apple distribution certificate or provisioning profile.
@@ -101,12 +101,24 @@ Then:
 
 ```sh
 npm --prefix mobile run android
-# mobile/build/Guanlan-1.1.0-android.apk
+# mobile/build/Guanlan-1.2.0-android.apk
 ```
 
 Back up the signing key separately; future Android updates must use the same key. Release mode is non-debuggable and disables WebView debugging. Debug builds are for development only and may require uninstalling a differently signed test build first.
 
 ## Automated browser checks
+
+To exercise the login screen, auto/manual layout switching, actual chart count, drawing toolbar and focus transitions, run the following after installing dependencies in both package directories.
+
+```sh
+npm run build
+npm --prefix mobile run stage
+npx playwright install chromium webkit
+node scripts/verify-foldable-browser.mjs
+```
+
+To use an existing Chromium installation set `GUANLAN_TEST_CHROMIUM` to its executable. The test uses disposable loopback services. It loads the actual web and mobile entry modules, replacing only the native bridge for the mobile checks. WebKit and Chromium receive simulated display signals. A physical device is still needed to validate real hinge callbacks and frame timing.
+
 
 ```sh
 npx playwright install chromium

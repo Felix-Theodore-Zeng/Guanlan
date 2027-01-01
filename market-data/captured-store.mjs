@@ -1,9 +1,61 @@
 import {createHash} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
-import {writeFileSync,renameSync,readFileSync} from '../vault-files.mjs';
+import {writeFileSync,renameSync,readFileSync,replaceVaultChunksSync} from '../vault-files.mjs';
 import {accountContext} from '../account-context.mjs';
+import {openDiskHistory} from './disk-history.mjs';
 import path from 'node:path';
+
+const captureTables = ['captured_bars', 'captured_ticks'];
+
+// Yield complete UTF-8 fragments of the original JSON document. The writer
+// consumes each one synchronously before SQLite advances to the next batch.
+const captureBatchSize = 128;
+function* captureChunks(db) {
+  for (const [index, table] of captureTables.entries()) {
+    yield Buffer.from((index ? ',' : '{') + JSON.stringify(table) + ':[');
+    const batch = [];
+    let first = true;
+    function flush() {
+      const rows = JSON.stringify(batch).slice(1, -1);
+      const chunk = Buffer.from(first ? rows : ',' + rows);
+      first = false;
+      batch.length = 0;
+      return chunk;
+    }
+    for (const row of db.prepare(`SELECT * FROM ${table}`).iterate()) {
+      batch.push(row);
+      if (batch.length === captureBatchSize) yield flush();
+    }
+    if (batch.length) yield flush();
+    yield Buffer.from(']');
+  }
+  yield Buffer.from('}');
+}
+
+function restoreCapture(db, saved) {
+  db.exec('BEGIN');
+  try {
+    for (const table of captureTables) {
+      let statement, previous;
+      for (const row of saved[table] || []) {
+        const columns = Object.keys(row);
+        if (columns.some(k => !/^[a-z_]+$/.test(k))) throw Error('采集存储无效');
+        const names = columns.join(',');
+        if (names !== previous) {
+          const values = columns.map(() => '?').join(',');
+          statement = db.prepare(`INSERT OR REPLACE INTO ${table} (${names}) VALUES (${values})`);
+          previous = names;
+        }
+        statement.run(...Object.values(row));
+      }
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 function safeSlug(raw) {
   return String(raw || 'UNKNOWN').trim().toUpperCase().replace(/[^A-Z0-9._-]+/g, '_').slice(0, 64) || 'UNKNOWN';
@@ -12,13 +64,15 @@ function safeSlug(raw) {
 export function createCapturedMarketStore({
   directory = path.resolve(process.env.GUANLAN_DATA_DIR || 'data', 'captured'),
   nowSeconds = () => Math.floor(Date.now() / 1000),
+  diskHistory = false,
 } = {}) {
   mkdirSync(path.join(directory, 'exports', 'bars'), { recursive: true });
   mkdirSync(path.join(directory, 'exports', 'ticks'), { recursive: true });
   const dbPath = path.join(directory, 'captured_market.sqlite');
   const exportsDir = path.join(directory, 'exports');
   const protectedAccount=accountContext();
-  const db = new DatabaseSync(protectedAccount?':memory:':dbPath);
+  const disk = protectedAccount && diskHistory ? openDiskHistory(directory) : null;
+  const db = disk ? null : new DatabaseSync(protectedAccount?':memory:':dbPath);
   const barsDDL=`    CREATE TABLE IF NOT EXISTS captured_bars (
       provider TEXT NOT NULL,
       symbol TEXT NOT NULL,
@@ -35,7 +89,7 @@ export function createCapturedMarketStore({
       PRIMARY KEY (provider, symbol, timeframe, basis, bar_time)
     );
 `;
-  db.exec(`
+  db?.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
     PRAGMA busy_timeout = 5000;
@@ -57,14 +111,24 @@ export function createCapturedMarketStore({
 
 
   const vaultPath=path.join(directory,'captured.vault.json');
-  if(protectedAccount){
-    try{const saved=JSON.parse(readFileSync(vaultPath,'utf8'));for(const table of ['captured_bars','captured_ticks'])for(const row of saved[table]||[]){const columns=Object.keys(row);if(columns.some(k=>! /^[a-z_]+$/.test(k)))throw Error('采集存储无效');db.prepare(`INSERT OR REPLACE INTO ${table} (${columns.join(',')}) VALUES (${columns.map(()=>'?').join(',')})`).run(...Object.values(row));}}
-    catch(e){if(e.code!=='ENOENT')throw e;}
+  if (protectedAccount && !disk) {
+    try {
+      restoreCapture(db, JSON.parse(readFileSync(vaultPath, 'utf8')));
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        db.close();
+        throw error;
+      }
+    }
   }
-  let vaultDirty=false;
-  function checkpoint(){if(!protectedAccount||!vaultDirty||closed)return;const value=Object.fromEntries(['captured_bars','captured_ticks'].map(t=>[t,db.prepare(`SELECT * FROM ${t}`).all()]));const temp=vaultPath+'.tmp';writeFileSync(temp,JSON.stringify(value),'utf8');renameSync(temp,vaultPath);vaultDirty=false;}
-  const checkpointTimer=protectedAccount?setInterval(()=>{try{checkpoint();}catch{console.error('账户行情缓存加密保存失败');}},30000):null;checkpointTimer?.unref();
-  const upsertBarStmt = db.prepare(`
+  let vaultDirty = false;
+  function checkpoint() {
+    if (disk || !protectedAccount || !vaultDirty || closed) return;
+    replaceVaultChunksSync(vaultPath, captureChunks(db));
+    vaultDirty = false;
+  }
+  const checkpointTimer=protectedAccount&&!disk?setInterval(()=>{try{checkpoint();}catch{console.error('账户行情缓存加密保存失败');}},30000):null;checkpointTimer?.unref();
+  const upsertBarStmt = db?.prepare(`
     INSERT INTO captured_bars (
       provider, symbol, timeframe, bar_time, asset_id, open, high, low, close, volume, fetched_at, basis
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -78,7 +142,7 @@ export function createCapturedMarketStore({
       fetched_at = excluded.fetched_at
   `);
 
-  const insertTickStmt = db.prepare(`
+  const insertTickStmt = db?.prepare(`
     INSERT INTO captured_ticks (provider, symbol, price, volume, quote_time, received_at)
     VALUES (?, ?, ?, ?, ?, ?)
   `);
@@ -127,10 +191,9 @@ export function createCapturedMarketStore({
     return file;
   }
 
-  function recordBars(snapshot) {
+  function recordBars(snapshot,publicSpot=false) {
     if (snapshot?.source?.priceBasis?.verified===false)return 0;
     if (closed || !snapshot?.bars?.length || !snapshot?.source?.id || !snapshot?.source?.symbol) return 0;
-    vaultDirty=true;
     const provider = String(snapshot.source.id).trim().toLowerCase();
     const symbol = String(snapshot.source.symbol).trim().toUpperCase();
     const timeframe = String(snapshot.timeframe || '1h').trim();
@@ -139,11 +202,14 @@ export function createCapturedMarketStore({
     const fetchedAt = Number.isFinite(snapshot.fetchedAt) ? Math.floor(snapshot.fetchedAt) : nowSeconds();
 
     let count = 0;
-    db.exec('BEGIN IMMEDIATE');
+    const batch = [];
+    db?.exec('BEGIN IMMEDIATE');
     try {
       for (const b of snapshot.bars) {
         if (![b.time, b.open, b.high, b.low, b.close].every(Number.isFinite)) continue;
-        upsertBarStmt.run(
+        if(disk) batch.push({provider,symbol,timeframe,basis,bar_time:Math.floor(b.time),asset_id:assetId,
+          open:b.open,high:b.high,low:b.low,close:b.close,volume:Number.isFinite(b.volume)?b.volume:null,fetched_at:fetchedAt});
+        else upsertBarStmt.run(
           provider,
           symbol,
           timeframe,
@@ -158,12 +224,15 @@ export function createCapturedMarketStore({
         );
         count += 1;
       }
-      db.exec('COMMIT');
+      if(disk)disk.upsert(batch,publicSpot===true && snapshot.source.access==='public' &&
+        snapshot.source.priceBasis?.verified===true && !snapshot.source.proxy);
+      else db.exec('COMMIT');
     } catch (err) {
-      try { db.exec('ROLLBACK'); } catch {}
+      try { db?.exec('ROLLBACK'); } catch {}
       throw err;
     }
     if (count > 0) {
+      vaultDirty = true;
       if(!protectedAccount)try { exportSeriesCsv(provider, symbol, timeframe,basis); } catch {}
       const q = snapshot.quote;
       if (q && q.timeMeaning === 'quote' && Number.isFinite(Number(q.price)) && Number(q.price) > 0) {
@@ -174,7 +243,6 @@ export function createCapturedMarketStore({
   }
 
   function recordTick(quote) {
-    vaultDirty=true;
     if (closed || !quote || !Number.isFinite(Number(quote.price)) || Number(quote.price) <= 0) return false;
     const provider = String(quote.provider || 'unknown').trim().toLowerCase();
     const symbol = String(quote.symbol || '').trim().toUpperCase();
@@ -183,15 +251,12 @@ export function createCapturedMarketStore({
     const qTime = quote.time!=null&&Number.isFinite(Number(quote.time)) ? Math.floor(Number(quote.time)) : null;
     const sig = `${provider}:${symbol}:${price}:${qTime ?? ''}`;
     if (lastQuoteBySym.get(`${provider}:${symbol}`) === sig) return false;
+    const volume=quote.volume!=null&&Number.isFinite(Number(quote.volume)) ? Number(quote.volume) : null;
+    const received=quote.receivedAt!=null&&Number.isFinite(Number(quote.receivedAt)) ? Math.floor(Number(quote.receivedAt)) : nowSeconds();
+    if(disk)disk.addTick({provider,symbol,price,volume,quote_time:qTime,received_at:received});
+    else insertTickStmt.run(provider,symbol,price,volume,qTime,received);
     lastQuoteBySym.set(`${provider}:${symbol}`, sig);
-    insertTickStmt.run(
-      provider,
-      symbol,
-      price,
-      quote.volume!=null&&Number.isFinite(Number(quote.volume)) ? Number(quote.volume) : null,
-      qTime,
-      quote.receivedAt!=null&&Number.isFinite(Number(quote.receivedAt)) ? Math.floor(Number(quote.receivedAt)) : nowSeconds(),
-    );
+    vaultDirty = true;
     return true;
   }
 
@@ -202,9 +267,9 @@ export function createCapturedMarketStore({
     if(provider){filters.push('provider = ?');args.push(String(provider).toLowerCase());}
     if(basis){filters.push('basis = ?');args.push(basis);}
     const where=filters.join(' AND ');
-    const identities=db.prepare(`SELECT DISTINCT provider,basis FROM captured_bars WHERE ${where}`).all(...args);
+    const identities=disk?[]:db.prepare(`SELECT DISTINCT provider,basis FROM captured_bars WHERE ${where}`).all(...args);
     if(identities.length>1)throw Error('采集数据包含多个数据源或复权版本，请指定 provider 和 basis，禁止混合返回');
-    const rows=db.prepare(`SELECT * FROM (SELECT provider,symbol,timeframe,basis,bar_time AS time,asset_id,open,high,low,close,volume,fetched_at FROM captured_bars WHERE ${where} ORDER BY bar_time DESC LIMIT ?) ORDER BY time`).all(...args,lim);
+    const rows=disk?disk.queryBars(sym,timeframe,provider,basis,lim):db.prepare(`SELECT * FROM (SELECT provider,symbol,timeframe,basis,bar_time AS time,asset_id,open,high,low,close,volume,fetched_at FROM captured_bars WHERE ${where} ORDER BY bar_time DESC LIMIT ?) ORDER BY time`).all(...args,lim);
     return rows.map(r => ({
       time: Number(r.time),
       open: Number(r.open),
@@ -224,7 +289,7 @@ export function createCapturedMarketStore({
   function queryTicks({ symbol, limit = 200 } = {}) {
     const lim = Math.max(1, Math.min(10000, Number(limit) || 200));
     const sym = symbol ? String(symbol).trim().toUpperCase() : '';
-    const rows = sym
+    const rows = disk ? disk.queryTicks(sym,lim) : sym
       ? db.prepare(`
           SELECT id, provider, symbol, price, volume, quote_time, received_at
           FROM captured_ticks WHERE symbol = ? ORDER BY id DESC LIMIT ?
@@ -267,7 +332,8 @@ export function createCapturedMarketStore({
   }
 
   function summary() {
-    const series = db.prepare(`
+    const info=disk?.summary();
+    const series = info?.series ?? db.prepare(`
       SELECT provider, symbol, timeframe, basis, COUNT(*) AS bar_count,
              MIN(bar_time) AS min_time, MAX(bar_time) AS max_time, MAX(fetched_at) AS last_fetched_at
       FROM captured_bars
@@ -283,7 +349,7 @@ export function createCapturedMarketStore({
       maxTime: Number(r.max_time),
       lastFetchedAt: Number(r.last_fetched_at),
     }));
-    const tickRow = db.prepare('SELECT COUNT(*) AS cnt FROM captured_ticks').get();
+    const tickRow = db?.prepare('SELECT COUNT(*) AS cnt FROM captured_ticks').get();
     const totalBars = series.reduce((acc, s) => acc + s.barCount, 0);
     return {
       ok: true,
@@ -292,7 +358,7 @@ export function createCapturedMarketStore({
       exportsDir: 'data/captured/exports',
       barSeriesCount: series.length,
       totalBars,
-      totalTicks: Number(tickRow?.cnt || 0),
+      totalTicks: info?.totalTicks ?? Number(tickRow?.cnt || 0),
       series,
     };
   }
@@ -343,9 +409,11 @@ export function createCapturedMarketStore({
   function close() {
     if (closed) return;
     clearInterval(checkpointTimer);checkpoint();
+    disk?.close();
     closed = true;
-    try { db.close(); } catch {}
+    try { db?.close(); } catch {}
   }
 
-  return { recordBars, recordTick, queryBars, queryTicks, exportTicksCsv, summary, handle, close };
+  return { recordBars, recordTick, queryBars, queryTicks, exportTicksCsv, summary, handle, close,
+    ...(disk?{exportLegacy:disk.exportLegacy,historyMetrics:disk.metrics}:{}) };
 }

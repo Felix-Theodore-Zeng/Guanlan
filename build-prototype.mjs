@@ -30,7 +30,7 @@ let html = await readFile(path.join(source,'index.html'),'utf8');
 for (const name of ['style.css','layout.css','vela-host.css','vela-content-tools.css','settings.css','account.css','adaptive.css']) {const css=await readFile(path.join(source,name),'utf8');html=html.replace(`<link rel="stylesheet" href="./${name}" />`,()=>`<style>${css}</style>`);}
 for (const name of ['vela.global.min.js','vela-zh-cn.js']) {const js=await readFile(path.join(source,'vendor',name),'utf8');html=html.replace(`<script src="./vendor/${name}"></script>`,()=>`<script>${js.replace(/<\/script/gi,'<\\/script')}</script>`);}
 const result=await build({entryPoints:[path.join(source,'account-bootstrap.js')],bundle:true,write:false,format:'esm',target:'es2022',external:['./mobile-native.js']});
-html=html.replace('<script type="module" src="./account-bootstrap.js"></script>',()=>`<script type="module">${result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')}</script>`).replace('href="./" aria-label="观澜工作台"','href="#" aria-label="观澜工作台"');
+html=html.replace('<script type="module" src="./web-update.js"></script>',()=>`<script type="module">${result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')}</script>`).replace('href="./" aria-label="观澜工作台"','href="#" aria-label="观澜工作台"');
 const notice=await readFile(path.join(vela,'NOTICE'),'utf8');const license=await readFile(path.join(vela,'LICENSE'),'utf8');
 html=html.replace('</body>',()=>`<!-- Bundled third-party license and attribution --><template id="vela-license">${license.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</template><template id="vela-notice">${notice}</template></body>`);
 const output=path.join(root,'Guanlan.html');await writeFile(output,html);console.log(`已生成：${output}`);

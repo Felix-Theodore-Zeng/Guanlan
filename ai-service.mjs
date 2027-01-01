@@ -17,16 +17,20 @@ export function createAIService({storagePath=process.env.GUANLAN_AI_CONFIG||path
  const flush=()=>chain,owner=()=>closed?null:identity;
  const chatgpt=createMobileChatGPT({bridge,fetcher,storage,flush,owner,hostStorage:storage});
  const ai=createMobileAI({fetcher,chatgpt,storage,flush,owner,maxConcurrent,searchNews,readArticlePage,searchOriginals});
- async function request(route,method='GET',body={}){await ready;if(closed)throw new AIError('CLOSED','AI 服务已停止',503);const result=await ai.request('/api/ai'+route,method,body);if(route==='/login'){result.login.url=bridge.authorizationURL;result.login.callbackPort=bridge.callbackPort;}return result;}
+ async function request(route,method='GET',body={}){await ready;if(closed)throw new AIError('CLOSED','AI 服务已停止',503);if(route==='/login/callback'){
+   if(method!=='POST'||!body||!bridge.acceptManual?.(body))throw new AIError('CALLBACK_INVALID','本次授权已失效或与当前窗口不匹配，请重新登录',400);
+   return {ok:true};
+  }
+  const result=await ai.request('/api/ai'+route,method,body);if(route==='/login'){result.login.url=bridge.authorizationURL;result.login.callbackPort=bridge.callbackPort;result.login.manualId=bridge.manualId;}return result;}
  const invoke=fn=>async(...args)=>{await ready;if(closed)throw new AIError('CLOSED','AI 服务已停止',503);return fn(...args);};
  async function handle(req,res,url){
   if(!/^\/api\/ai(?:\/|$)/.test(url.pathname))return false;
   try{
    if(!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/.test(req.headers.host||'')||!isWorkspaceOrigin(req))throw new AIError('FORBIDDEN','不允许跨站 AI 请求',403);
    const route=url.pathname.slice('/api/ai'.length),method=req.method;
-   const allowed=method==='GET'?/^\/(settings|login\/status|models\/(chatgpt|api)|providers\/(chatgpt|api)\/status|jobs\/[a-f0-9-]+)$/:method==='POST'?/^\/(login|login\/cancel|logout|jobs)$/:method==='PATCH'?/^\/settings$/:method==='DELETE'?/^\/jobs\/[a-f0-9-]+$/:null;
+   const allowed=method==='GET'?/^\/(settings|login\/status|models\/(chatgpt|api)|providers\/(chatgpt|api)\/status|jobs\/[a-f0-9-]+)$/:method==='POST'?/^\/(login|login\/callback|login\/cancel|logout|jobs)$/:method==='PATCH'?/^\/settings$/:method==='DELETE'?/^\/jobs\/[a-f0-9-]+$/:null;
    if(!allowed?.test(route))throw new AIError('NOT_FOUND','AI 接口不存在',404);
-   let body={};if(['PATCH','POST'].includes(method)){if(!/^application\/json\b/.test(req.headers['content-type']||''))throw new AIError('INVALID_CONTENT_TYPE','请使用 JSON 请求',415);let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>300000)throw new AIError('BODY_LIMIT','请求过大',413);}try{body=JSON.parse(raw);}catch{throw new AIError('INVALID_JSON','JSON 格式无效');}}
+   let body={};if(['PATCH','POST'].includes(method)){if(!/^application\/json\b/.test(req.headers['content-type']||''))throw new AIError('INVALID_CONTENT_TYPE','请使用 JSON 请求',415);let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>300000)throw new AIError('BODY_LIMIT','请求过大',413);}try{try{body=JSON.parse(raw);}catch{throw new AIError('INVALID_JSON','请求格式无效',400);}}catch{throw new AIError('INVALID_JSON','JSON 格式无效');}}
    const result=await request(route,method,body);res.writeHead(route==='/jobs'&&method==='POST'?202:200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(result));
   }catch(e){res.writeHead(e.status||400,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:false,error:{code:e.code||'AI_FAILED',message:e.message}}));}return true;
  }

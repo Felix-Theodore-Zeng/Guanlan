@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {workerData} from 'node:worker_threads';
 import { handleMarketRequest, handleDataSourceRequest, getMarketCatalog, fetchMarketBars, setTradingViewSessionProvider, clearMarketCache, liveQuoteHub, setGlobalRefreshGetter, setCapturedMarketStore } from './market-data.mjs';
 import { createCapturedMarketStore } from './market-data/captured-store.mjs';
 import { parseStartupCliOptions, createRefreshController } from './refresh-config.mjs';
@@ -12,7 +13,7 @@ const cliStartup = parseStartupCliOptions();
 const port = cliStartup.port;
 const refreshController = createRefreshController({ initialSeconds: cliStartup.refreshSeconds });
 setGlobalRefreshGetter(() => refreshController.get());
-const capturedStore = createCapturedMarketStore();
+const capturedStore = createCapturedMarketStore({diskHistory:workerData?.desktop===false});
 setCapturedMarketStore(capturedStore);
 liveQuoteHub.setTickRecorder(q => capturedStore.recordTick(q));
 const ai=createAIService();
@@ -46,6 +47,6 @@ const server = http.createServer(async (req,res) => {
 });
 server.listen(port,'127.0.0.1',()=>{alerts.start();const actualPort=server.address().port;process.parentPort?.postMessage({type:'ready',port:actualPort});});
 let closing=false;
-async function shutdown(){if(closing)return;closing=true;liveQuoteHub.close();capturedStore.close();server.close();await Promise.allSettled([alerts.stop(),tradingViewAuth.close(),ai.close(),accountSync.close()]);await personalSync.close();process.exit(0);}
+async function shutdown(){if(closing)return;closing=true;liveQuoteHub.close();clearMarketCache();capturedStore.close();server.close();await Promise.allSettled([alerts.stop(),tradingViewAuth.close(),ai.close(),accountSync.close()]);await personalSync.close();process.exit(0);}
 process.parentPort?.on('message',event=>{if(event.data?.type==='shutdown')void shutdown();});
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);

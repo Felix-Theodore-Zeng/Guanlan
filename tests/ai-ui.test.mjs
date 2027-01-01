@@ -95,3 +95,40 @@ test('failed interval research retries the same captured selection until explici
   await $('run').fire('click');assert.equal(submitted[1].context.drawingId,'range-original');assert.equal(currentContexts,0);
   await $('clear-range').fire('click');await $('run').fire('click');assert.equal(submitted[2].context.kind,'workspace');assert.equal(currentContexts,1);
 });
+
+test('Agent dialog persists only the step limit and accepts zero',async t=>{
+ const {container,$}=dom(t),patches=[];
+ t.mock.method(globalThis,'fetch',async(url,opts)=>{
+   if(opts.method==='PATCH')patches.push(JSON.parse(opts.body));
+   return json({settings:{...settings,agentMaxSteps:0}});
+ });
+ const panel=mountAISettings(container);t.after(()=>panel.destroy());await flush();
+ $('agent-limit').focus=()=>{};$('agent-dialog').close=()=>{};$('agent-dialog').showModal=()=>{};
+ await $('agent-options').fire('click');assert.equal($('agent-limit').value,'0');
+ for(const n of ['-1','1.5','7','0']){
+  $('agent-limit').value=n;await $('agent-apply').fire('click');
+ }
+ assert.deepEqual(patches,[{agentMaxSteps:7},{agentMaxSteps:0}]);
+});
+
+test('research panel commits an event while running and preserves it on cancel',async t=>{
+ const {container,$}=dom(t),writes=[],first=defer();let cancelled=false;
+ const oldDoc=globalThis.document;globalThis.document={createElement:()=>Object.assign(new Element(),{style:{}})};
+ t.after(()=>{globalThis.document=oldDoc;});
+ $('events').append=node=>$('events').children.push(node);
+ const partial={provider:'chatgpt',model:'demo',text:'partial',generatedAt:new Date().toISOString(),agent:{steps:1,stopReason:'running'},
+ events:[{id:'e',title:'release',time:150,sources:[{url:'https://issuer.example/news'}]}]};
+ t.mock.method(globalThis,'fetch',async(url,o)=>{
+  if(url.endsWith('settings'))return json({settings});
+  if(url.includes('status'))return json({status:connected('chatgpt')});
+  if(o.method==='POST')return json({job:{id:'streaming'}});
+  if(o.method==='DELETE')cancelled=true;
+  return json({job:{state:cancelled?'cancelled':'running',revision:1,partial,error:{message:'研究已取消'}}});
+ });
+ const panel=mountAIResearch(container,{onResult:value=>{writes.push(value);first.resolve();}});
+ t.after(()=>panel.destroy());await flush();
+ const finished=panel.runSelection({kind:'chart-range',selection:{symbol:'DEMO',from:100,to:200},anchorBars:[{time:100,close:11}],drawingId:'range',drawingScope:'scope'});
+ await first.promise;assert.equal(panel.busy,true);assert.equal(writes.length,1);assert.equal(writes[0].events[0].price,11);
+ await $('cancel').fire('click');await finished;
+ assert.equal(writes.length,2);assert.equal(writes.at(-1).agent.stopReason,'cancelled');assert.equal(writes.at(-1).events.length,1);
+});

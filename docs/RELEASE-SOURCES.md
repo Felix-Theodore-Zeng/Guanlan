@@ -1,3 +1,11 @@
+# 1.2.0 发布包与源码对应关系
+
+四个平台的构建使用 `Guanlan-1.2.0-web-source.zip` 中的 `Guanlan/`。输入归档 `Guanlan-1.2-Source.zip` 的 SHA-256 为 `8a411369ff90a13dcb2303de59a014c11e252b053942b1f86af9e28141ab2fd0`。本地调整包括版本信息、原生启动入口、账户操作可用性、离线缓存清单、回归脚本和说明文件。原生折叠屏接口和共享判定规则沿用输入包代码。
+
+移动端为 1.2.0（120），包标识 `com.guanlan.research.mobile`。桌面端为 1.2.0。安装包的校验值见同目录下的 `SHA256SUMS.txt`。源码可按[构建说明](BUILD.md)重新构建，签名密钥、用户资料、依赖缓存、设备模拟器和已安装的 SDK 均不随包交付。
+
+以下为历史版本说明。
+
 # 1.1.0 发布包与源码对应关系
 
 `Guanlan-1.1.0-web-source.zip` 内的 Guanlan 目录包含所有平台共用的 1.1.0 源码。按 [构建说明](BUILD.md) 生成 Web 静态资源、macOS arm64 应用、Windows x64 安装及便携版、Android APK 和 iOS 设备 IPA。两个移动包的内部构建号均为 110。Android 继续使用 1.0.1 的签名证书。

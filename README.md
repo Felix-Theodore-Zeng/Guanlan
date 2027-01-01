@@ -4,7 +4,7 @@
 
 [English](README.en.md) · [完整使用说明](docs/MANUAL.zh-CN.md) · [下载发行包](https://github.com/Felix-Theodore-Zeng/Guanlan/releases) · [构建说明](docs/BUILD.md) · [iOS 安装与自动续签](docs/IOS-SIDESTORE.zh-CN.md)
 
-1.1.0 支持自动识别及手动切换桌面、平板和手机布局。原生 App 结合铰链状态与网页窗口信息，横向双折和三折展开后可用双图，竖向翻盖保持手机布局。此版本改进了 iPad 画线平移、缩放和移动端自选管理。详见 [更新日志](CHANGELOG.md)、[发布包与源码对应关系](docs/RELEASE-SOURCES.md) 和[验证记录](docs/VALIDATION.md)。
+1.2.0 基于经云端部署验证的 Web 与 Sync 源码，更新了历史行情存储、缓存、区间研究和图表事件标注。Web 与移动端继续支持自动识别和手动切换桌面、平板与手机布局。横向双折和三折展开后可用双图，竖向翻盖保持手机布局。详见[更新日志](CHANGELOG.md)、[源码对应关系](docs/RELEASE-SOURCES.md)及[验证记录](docs/VALIDATION.md)。
 
 ## 功能
 

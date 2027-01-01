@@ -2,12 +2,12 @@ import {mkdir,readFile,writeFile,readdir,rename,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {Worker} from 'node:worker_threads';
-import {createAccount,unlockAccount,unlockWithMaster,unb64,recoverAccount,accountId,username} from './prototype/account-crypto.js';
+import {b64,seal,vaultContext,createAccount,unlockAccount,unlockWithMaster,unb64,recoverAccount,accountId,username} from './prototype/account-crypto.js';
 import {privateEnvironmentKey} from './account-environment.mjs';
 import {idleLockMinutes} from './prototype/idle-lock-policy.js';
 export const IDLE_TIMEOUT=15*60*1000;
 const digest=token=>createHash('sha256').update(token).digest('hex');
-export async function createAccountManager({directory=path.resolve(process.env.GUANLAN_DATA_DIR||'data'),now=Date.now,timeout=IDLE_TIMEOUT,startWorker=true}={}){
+export async function createAccountManager({directory=path.resolve(process.env.GUANLAN_DATA_DIR||'data'),now=Date.now,timeout=IDLE_TIMEOUT,startWorker=true,derive}={}){
   const base=path.join(directory,'accounts');await mkdir(base,{recursive:true,mode:0o700});
   const sessions=new Map(),runtimes=new Map(),pending=new Map(),stopping=new Map(),verification=new Map();let creating=Promise.resolve(),closed=false,closing;const actions=new Set();
   const checkOpen=()=>{if(closed)throw Error('账户服务已关闭');};
@@ -35,16 +35,32 @@ export async function createAccountManager({directory=path.resolve(process.env.G
   }
   async function register(name,password){
     const action=creating.catch(()=>{}).then(async()=>{name=username(name);const id=await accountId(name);if((await list()).includes(id))throw Error('账户已存在，请登录');
-      const value=await createAccount(name,password),first=!(await list()).length,stage=path.join(base,'.new-'+randomBytes(16).toString('hex'));
-      await mkdir(stage,{mode:0o700});
+      const first=!(await list()).length,stage=path.join(base,'.new-'+randomBytes(16).toString('hex'));
+      const value=await createAccount(name,password,derive);
+      value.descriptor.vaultId=randomBytes(16).toString('hex');
+      let staged=false;
       try{
+        checkOpen();
+        await mkdir(stage,{mode:0o700});
+        staged=true;
         await writeFile(path.join(stage,'account.json'),JSON.stringify(value.descriptor),{mode:0o600,flag:'wx'});
         await rename(stage,path.join(base,id));
-      }catch(e){value.master.fill(0);value.dataKey.fill(0);await rm(stage,{recursive:true,force:true});throw e;}
+      }catch(e){value.master.fill(0);value.dataKey.fill(0);if(staged)await rm(stage,{recursive:true,force:true});throw e;}
       const result=await issue(value);return {...result,recoveryKey:value.recoveryKey,first};
     });creating=action;return action;
   }
-  async function login(name,password){let header;try{header=await descriptor(username(name));}catch{throw Error('用户名或密码不正确');}let value;try{value=await unlockAccount(header,password);}catch{throw Error('用户名或密码不正确');}return issue(value);}
+  async function login(name,password,signal){
+    let value;
+    try{
+      const header=await descriptor(username(name));
+      value=await unlockAccount(header,password,derive);
+    }catch{throw Error('用户名或密码不正确');}
+    if(signal?.aborted){
+      value.master.fill(0);value.dataKey.fill(0);
+      signal.throwIfAborted();
+    }
+    return issue(value);
+  }
   async function recover(name,key,packageDescriptor){const header=await descriptor(name),value=await recoverAccount(header,key,packageDescriptor);return issue(value);}
   async function unlock(name,key){const header=await descriptor(name),bytes=unb64(key);if(bytes.length!==32)throw Error('账户密钥无效');return issue(await unlockWithMaster(header,bytes));}
   function session(token){if(closed||!token)return null;const s=sessions.get(digest(token));if(s&&(s.timeout===0||now()-s.lastActivity<s.timeout))return s;if(s)void lock(token);return null;}
@@ -52,7 +68,81 @@ export async function createAccountManager({directory=path.resolve(process.env.G
   async function stopRuntime(id){const run=runtimes.get(id);if(!run)return stopping.get(id);runtimes.delete(id);const work=run.close().finally(()=>{if(stopping.get(id)===work)stopping.delete(id);});stopping.set(id,work);return work;}
   async function lock(token){if(!token)return;const hash=digest(token),s=sessions.get(hash);if(!s)return;sessions.delete(hash);s.responses.forEach(r=>r.destroy());if(![...sessions.values()].some(x=>x.id===s.id)){await stopRuntime(s.id);}}
   const timer=setInterval(()=>{for(const [hash,s]of sessions)if(s.timeout!==0&&now()-s.lastActivity>=s.timeout){sessions.delete(hash);s.responses.forEach(r=>r.destroy());if(![...sessions.values()].some(x=>x.id===s.id)){void stopRuntime(s.id);}}},5000);timer.unref();
-  return {list,register:track(register),login:track(login),recover:track(recover),unlock:track(unlock),session,touch,lock,close(){
+  // Mutations and session creation share a queue. An old password cannot issue
+  // a fresh token after a concurrent change or deletion has committed.
+  let lifecycle=Promise.resolve();
+  const serialized=fn=>track((...args)=>{
+    const job=lifecycle.then(()=>{checkOpen();return fn(...args);});
+    lifecycle=job.catch(()=>{});
+    return job;
+  });
+  const setupFile=path.join(directory,'first-user.sha256');
+  async function needsSetup(){
+    try{await readFile(setupFile);return true;}
+    catch(e){if(e.code==='ENOENT')return false;throw e;}
+  }
+  async function atomic(file,body){
+    const tmp=file+'.tmp-'+randomBytes(12).toString('hex');
+    try{
+      await writeFile(tmp,body,{mode:0o600,flag:'wx',flush:true});
+      await rename(tmp,file);
+    }catch(e){await rm(tmp,{force:true});throw e;}
+  }
+  async function registerGuarded(name,password,{token,setupCode,remote=false,bootstrap=false}={}){
+    const managed=await needsSetup(),empty=!(await list()).length;
+    if(bootstrap){
+      if(!managed||!empty||typeof setupCode!=='string'||digest(setupCode.trim())!==(await readFile(setupFile,'utf8')).trim())throw Error('建号凭证错误或已失效');
+    }else if((managed||remote&&!empty)&&!session(token))throw Error('请先登录已有账户，再添加新用户');
+    return register(name,password);
+  }
+  async function change(token,{currentPassword,newPassword,confirmUsername},remove=false){
+    const s=session(token);
+    if(!s)throw Error('请重新登录');
+    const {id,username:name}=s;
+    if(remove && confirmUsername!==name)throw Error('请输入完整的当前用户名');
+    const header=await descriptor(name);
+    if(id!==header.id||id!==await accountId(name))throw Error('账户不匹配');
+    let unlocked,next;
+    try{
+      try{unlocked=await unlockAccount(header,currentPassword,derive);}
+      catch{throw Error('当前密码不正确');}
+      const folder=path.join(base,id);
+      let result={ok:true};
+      if(remove){
+        if(session(token)!==s)throw Error('会话已失效');
+        if((await list()).length===1 && await needsSetup()){
+          result.setupCode=randomBytes(24).toString('base64url');
+          await atomic(setupFile,digest(result.setupCode));
+        }
+        await revoke(id);
+        const trash=path.join(base,'.deleting-'+randomBytes(16).toString('hex'));
+        await rename(folder,trash);
+        try{await rm(trash,{recursive:true,force:true,maxRetries:3});}
+        catch{throw Error('账户已停用，部分文件未清理完成，请联系维护人员');}
+      }else{
+        if(currentPassword===newPassword)throw Error('新密码不能与当前密码相同');
+        next=await createAccount(name,newPassword,derive);
+        const updated={...header,recovery:next.descriptor.recovery,
+          password:await seal(next.master,{dataKey:b64(unlocked.dataKey)},vaultContext(id,'password'))};
+        if(session(token)!==s)throw Error('会话已失效');
+        await atomic(path.join(folder,'account.json'),JSON.stringify(updated));
+        await revoke(id);
+        result={ok:true,descriptor:updated,recoveryKey:next.recoveryKey};
+      }
+      return result;
+    } finally{
+      for(const v of [unlocked,next]){v?.master.fill(0);v?.dataKey.fill(0);}
+    }
+  }
+  async function revoke(id){
+    for(const [key,s] of sessions)if(s.id===id){
+      sessions.delete(key);
+      s.responses.forEach(r=>r.destroy());
+    }
+    await stopRuntime(id);
+  }
+  return {list,needsSetup,register:serialized(registerGuarded),login:serialized(login),recover:serialized(recover),unlock:serialized(unlock),
+    changePassword:serialized((token,input)=>change(token,input)),deleteAccount:serialized((token,input)=>change(token,input,true)),session,touch,lock,close(){
     if(closing)return closing;closed=true;clearInterval(timer);
     closing=(async()=>{await Promise.allSettled([...actions]);for(const s of sessions.values())s.responses.forEach(r=>r.destroy());sessions.clear();await Promise.allSettled([...runtimes.keys()].map(stopRuntime));await Promise.allSettled([...stopping.values()]);runtimes.clear();verification.clear();process.parentPort?.off('message',onParentMessage);})();return closing;
   }};

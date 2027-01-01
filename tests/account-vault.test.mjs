@@ -20,7 +20,8 @@ test('account credentials, recovery, corruption and independent terminal cloud k
  const box=await seal(a.dataKey,{secret:'private-note'},'notes');assert(!JSON.stringify(box).includes('private-note'));
  await assert.rejects(open(a.dataKey,box,'settings'));
  await assert.rejects(open(other.dataKey,box,'notes'));
- box.ciphertext=box.ciphertext.slice(0,5)+'A'+box.ciphertext.slice(6);await assert.rejects(open(a.dataKey,box,'notes'));
+ // Always mutate the fixture, including when the randomly generated character was A.
+ box.ciphertext=box.ciphertext.slice(0,5)+(box.ciphertext[5]==='A'?'B':'A')+box.ciphertext.slice(6);await assert.rejects(open(a.dataKey,box,'notes'));
 });
 test('encrypted local store hides values and record names, isolates users and persists after reopen',async()=>{
  const a=await createAccount('alice',password),b=await createAccount('bob',password),factory=new IDBFactory();

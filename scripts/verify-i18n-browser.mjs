@@ -1,10 +1,10 @@
 // Presentation-only localization regression: no real accounts or network feeds.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
+import {resolve,sep} from 'node:path';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-const root=resolve('prototype'),server=createServer(async(req,res)=>{try{const file=resolve(root,'.'+new URL(req.url,'http://local').pathname);if(!file.startsWith(root+'/'))throw Error();res.setHeader('Content-Type','text/javascript');res.end(await readFile(file));}catch{res.statusCode=404;res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const root=resolve('prototype'),server=createServer(async(req,res)=>{try{const file=resolve(root,'.'+new URL(req.url,'http://local').pathname);if(!file.startsWith(root+sep))throw Error();res.setHeader('Content-Type','text/javascript');res.end(await readFile(file));}catch{res.statusCode=404;res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true,executablePath:process.env.GUANLAN_TEST_CHROMIUM});
 try{
  const page=await browser.newPage({locale:'en-US'});await page.goto(`http://127.0.0.1:${server.address().port}/index.html`);await page.setContent('<html><head></head><body><h1>观澜</h1><button id="save" title="保存笔记">保存笔记</button><select><option>跟随系统</option></select><p translate="no">保存笔记</p><textarea>保存笔记</textarea><div class="note-card" data-note="1">保存笔记</div><div id="host"></div></body></html>');

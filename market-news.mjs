@@ -24,8 +24,8 @@ export function newsQueries(context){
  const name=clean(s.name),term=known[symbol]||(name&&name!==symbol?name:clean(symbol)),terms=[term];
  if(clean(symbol)!==term)terms.push(clean(symbol));
  const macro=/crypto|加密/.test(s.market||'')?'Bitcoin crypto regulation ETF':/指数|index/.test(s.market||'')?'central bank interest rates economy':/黄金|gold/i.test(term)?'Federal Reserve gold interest rates':`${term} announcement earnings`;
- const windows=[{term,from,to},...((context.waves||[]).slice(0,2).map(w=>({term,from:Math.max(from,w.from-86400),to:Math.min(to,w.to)}))),{term:terms[1]||macro,from,to}];
- return [...new Map(windows.filter(w=>w.term&&w.to>w.from).map(w=>{const q=`${w.term} after:${day(w.from-86400)} before:${day(w.to+86400)}`;return [q,{query:q,from,to,language:/[\u3400-\u9fff]/.test(w.term)?'zh':'en'}];})).values()].slice(0,4);
+ const windows=[{term,from,to},...([...(context.waves||[])].sort((a,b)=>Math.abs(b.changePercent)-Math.abs(a.changePercent)).map(w=>({term,from:Math.max(from,w.from-86400),to:Math.min(to,w.to)}))),{term:terms[1]||macro,from,to}];
+ return [...new Map(windows.filter(w=>w.term&&w.to>w.from).map(w=>{const q=`${w.term} after:${day(w.from-86400)} before:${day(w.to+86400)}`;return [q,{query:q,from,to,language:/[\u3400-\u9fff]/.test(w.term)?'zh':'en'}];})).values()];
 }
 export function createMarketNews({fetcher=fetch,now=Date.now}={}){
  const cache=new Map();
